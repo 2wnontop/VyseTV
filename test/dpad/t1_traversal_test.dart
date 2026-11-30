@@ -760,6 +760,46 @@ void main() {
       });
     });
   });
+
+  testWidgets('a list that builds only what is near the screen: an arrow reaches what is not built yet', (t) async {
+    // (Home builds its rows this way; a stretch with nothing to focus, past what the list keeps
+    // built, left Down with nowhere to go, for good: rows still loading are such a stretch)
+    await t.pumpWidget(_host(ListView(children: [
+      _box('top'),
+      const SizedBox(height: 800),
+      _box('far'),
+      const SizedBox(height: 400),
+    ])));
+    await _press(t, _down);
+    expect(_focused(), 'top');
+    expect(find.text('far', skipOffstage: false), findsNothing, reason: 'not built yet');
+    await _press(t, _down);
+    expect(_focused(), 'far', reason: 'the list moved on, and the arrow found it once it was built');
+    // (a frame or two later than an ordinary move: the list moves on, then it is brought to the middle)
+    for (var i = 0; i < 3; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(t.getRect(find.text('far')).bottom, lessThan(600), reason: 'and in view');
+    await _press(t, _up);
+    expect(_focused(), 'top', reason: 'and back up the same way');
+    await _press(t, _up);
+    expect(_focused(), 'top', reason: 'nothing above: it stays');
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('... but not past a row that is still loading: that is on its way', (t) async {
+    final list = ScrollController();
+    addTearDown(list.dispose);
+    await t.pumpWidget(_host(ListView(controller: list, children: [
+      _box('top'),
+      const DpadLoading(child: SizedBox(height: 100)),
+      const SizedBox(height: 800),
+      _box('far'),
+    ])));
+    await _press(t, _down, 2);
+    expect(_focused(), 'top');
+    expect(list.offset, 0, reason: 'the page did not run on past the row loading');
+  });
 }
 
 /// A page whose one control comes and goes, as a page's content does while it loads.

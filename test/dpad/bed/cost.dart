@@ -16,8 +16,10 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vyse_tv/core/baked_gradient.dart';
 
 /// What one paint of the whole screen asks of the GPU.
 class SceneCost {
@@ -31,9 +33,14 @@ class SceneCost {
   /// Of that: drawn with a translucent colour or a gradient, so blended with what is under it.
   double blended = 0;
 
-  /// Gradients (a little arithmetic for every pixel, more for a radial one).
+  /// Gradients (a little arithmetic for every pixel, more for a radial one, and dithered).
   int gradients = 0;
   double gradientArea = 0;
+
+  /// Gradients drawn from a picture of themselves (lib/core/baked_gradient.dart): a blended fill
+  /// like a see-through colour, no arithmetic per pixel.
+  int baked = 0;
+  double bakedArea = 0;
 
   /// Blurs: a mask filter on a paint (glows, soft shadows) and canvas shadows.
   int blurs = 0;
@@ -62,13 +69,15 @@ class SceneCost {
 
   double get overdraw => filled / screenArea;
 
-  /// One number to rank pages by: pixels filled, with blurs and off-screen buffers counted at
-  /// several times their area (they are several passes each).
-  double get weight => (filled + blended * .5 + gradientArea * .5 + blurArea * 6 + saveLayerArea * 3) / screenArea + roundClips * .02;
+  /// One number to rank pages by: pixels filled, with blurs, live gradients and off-screen
+  /// buffers counted at several times their area. (A live gradient counts like a blur since
+  /// 2026-11-29: upstream's Mali-G31 numbers put a full-screen one at about ten flat fills.)
+  double get weight => (filled + blended * .5 + gradientArea * 6 + blurArea * 6 + saveLayerArea * 3) / screenArea + roundClips * .02;
 
   String get line =>
       'weight ${weight.toStringAsFixed(1)} · overdraw ${overdraw.toStringAsFixed(2)}x · blended ${(blended / screenArea).toStringAsFixed(2)}x · '
-      'gradients $gradients (${(gradientArea / screenArea).toStringAsFixed(2)}x) · blurs $blurs (${(blurArea / screenArea).toStringAsFixed(2)}x) · '
+      'gradients $gradients (${(gradientArea / screenArea).toStringAsFixed(2)}x) · from pictures $baked (${(bakedArea / screenArea).toStringAsFixed(2)}x) · '
+      'blurs $blurs (${(blurArea / screenArea).toStringAsFixed(2)}x) · '
       'save layers $saveLayers (${(saveLayerArea / screenArea).toStringAsFixed(2)}x)${layers.isEmpty ? '' : ' $layers'} · '
       'round clips $roundClips · images $images · texts $texts · draws $draws';
 }
@@ -128,7 +137,7 @@ class CostCanvas implements ui.Canvas {
     return r.width * r.height;
   }
 
-  void _fill(ui.Rect local, ui.Paint? p, {bool image = false}) {
+  void _fill(ui.Rect local, ui.Paint? p, {bool image = false, bool baked = false}) {
     var bounds = local;
     final blur = p?.maskFilter != null;
     if (blur) bounds = local.inflate(12); // a blur reaches past the shape
@@ -148,8 +157,14 @@ class CostCanvas implements ui.Canvas {
     cost.draws++;
     cost.filled += a;
     if (a >= cost.screenArea * .12) {
-      final kind = image ? 'image' : (blur ? 'blur' : (p?.shader != null ? 'gradient' : ((p?.color.a ?? 1) < .999 ? 'see-through' : 'solid')));
+      final kind = baked ? 'gradient from a picture' : (image ? 'image' : (blur ? 'blur' : (p?.shader != null ? 'gradient' : ((p?.color.a ?? 1) < .999 ? 'see-through' : 'solid'))));
       cost.big.add((a, _who(kind)));
+    }
+    if (baked) {
+      cost.baked++;
+      cost.bakedArea += a;
+      cost.blended += a;
+      return;
     }
     if (image) {
       cost.images++;
@@ -269,7 +284,7 @@ class CostCanvas implements ui.Canvas {
         final image = a[0] as ui.Image;
         _fill((a[1] as ui.Offset) & ui.Size(image.width.toDouble(), image.height.toDouble()), a[2] as ui.Paint, image: true);
       case #drawImageRect:
-        _fill(a[2] as ui.Rect, a[3] as ui.Paint, image: true);
+        _fill(a[2] as ui.Rect, a[3] as ui.Paint, image: true, baked: BakedGradient.debugIsBaked(a[0] as ui.Image));
       case #drawImageNine:
         _fill(a[2] as ui.Rect, a[3] as ui.Paint, image: true);
       case #drawParagraph:
@@ -436,6 +451,58 @@ class FrameMeter {
     return out;
   }
 }
+
+/// The pictures on the page, and those decoded at their file's full size (no decode width or
+/// height given), by the widget they are in. The bed's pictures are a few pixels each, so what
+/// they would cost is not seen in the scene; a picture with no decode size is decoded as big
+/// as whatever its source serves (an addon's poster can be 2000 pixels wide: 24 MB).
+///
+/// Plain `Image`s of a network picture count too (a placeholder showing another copy, a logo):
+/// one with no decode size ([ResizeImage]) around its picture is decoded at full size.
+({int all, Map<String, int> full}) pictureSizes(WidgetTester t) {
+  var all = 0;
+  final full = <String, int>{};
+  void count(Element e, String self) {
+    final names = <String>[];
+    e.visitAncestorElements((a) {
+      final n = a.widget.runtimeType.toString();
+      if (CostCanvas._plumbing.contains(n) || _framework.contains(n) || n.startsWith('_Inherited') || n.contains('Animated') || n.contains('Transition')) return true;
+      names.add(n);
+      return names.length < 2;
+    });
+    final owner = names.isEmpty ? self : names.join(' < ');
+    full[owner] = (full[owner] ?? 0) + 1;
+  }
+
+  for (final e in find.byType(CachedNetworkImage).evaluate()) {
+    all++;
+    final w = e.widget as CachedNetworkImage;
+    if (w.memCacheWidth != null || w.memCacheHeight != null) continue;
+    count(e, 'CachedNetworkImage');
+  }
+  for (final e in find.byType(Image).evaluate()) {
+    final p = (e.widget as Image).image;
+    final url = p is CachedNetworkImageProvider ? p.url : (p is NetworkImage ? p.url : null);
+    if (url == null) continue;
+    // a CachedNetworkImage's own picture is counted above
+    CachedNetworkImage? around;
+    e.visitAncestorElements((a) {
+      if (a.widget is! CachedNetworkImage) return true;
+      around = a.widget as CachedNetworkImage;
+      return false;
+    });
+    if (around?.imageUrl == url) continue;
+    all++;
+    count(e, 'Image');
+  }
+  return (all: all, full: full);
+}
+
+const _framework = {
+  '_EffectiveTickerMode', 'TickerMode', 'Hero', 'ClipRRect', 'ClipPath', 'ClipOval', 'FadeWidget', 'OctoImage', 'Image', 'Positioned',
+  'IndexedSemantics', 'RepaintBoundary', '_SelectionKeepAlive', 'KeepAlive', 'AutomaticKeepAlive', 'SliverGrid', 'SliverList',
+  'NotificationListener<KeepAliveNotification>', 'FocusableWrapper', 'FocusChrome', 'Pressable', '_FocusInheritedScope',
+};
 
 String top(Map<String, int> counts, [int n = 6]) {
   final list = counts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));

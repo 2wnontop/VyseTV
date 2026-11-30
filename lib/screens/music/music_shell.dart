@@ -172,6 +172,8 @@ class _MusicShellState extends State<MusicShell> {
                       focus: _searchFocus,
                       onChanged: (q) {
                         if (q.trim().isEmpty) _search('');
+                        // a pasted playlist link shows that playlist without waiting for Enter
+                        if (YtListLink.parse(q) != null) _search(q);
                       },
                       onSubmit: _search,
                     ),
@@ -313,7 +315,7 @@ class _SearchPillState extends State<_SearchPill> {
   Future<void> _typed(String q) async {
     widget.onChanged(q);
     final n = ++_ask;
-    final s = q.trim().isEmpty ? const <String>[] : await YtMusic.instance.suggestions(q);
+    final s = q.trim().isEmpty || YtListLink.parse(q) != null ? const <String>[] : await YtMusic.instance.suggestions(q);
     if (!mounted || n != _ask) return;
     _suggest = s.take(7).toList();
     _hide();
@@ -392,7 +394,7 @@ class _SearchPillState extends State<_SearchPill> {
               decoration: const InputDecoration(
                 isDense: true,
                 border: InputBorder.none,
-                hintText: 'Search artists, songs, playlists, and albums',
+                hintText: 'Search artists, songs, playlists, and albums, or paste a playlist link',
                 hintStyle: TextStyle(color: VyseColors.textFaint, fontSize: 14.5),
               ),
             ),

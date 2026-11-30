@@ -11,6 +11,10 @@ import '../../data/sources/plugins/plugin_catalogs.dart' show PluginCatalogs;
 import 'plugin_index_page.dart';
 import '../../core/nav.dart' show ShellRoute;
 import '../../data/catalog/meta_addons.dart' show MetaAddons;
+import '../../data/catalog/tmdb_key.dart' show TmdbKey;
+import '../../data/discord/discord_presence.dart' show DiscordPresence;
+import '../../data/discord/discord_status.dart' show DiscordStatus;
+import '../../data/net.dart' show EncryptedDns;
 import '../home/addon_home.dart' show AddonHome;
 import '../home/home_look.dart';
 import '../../data/sources/film_sources/febbox.dart' show FebBoxUser;
@@ -20,6 +24,7 @@ import '../../data/sources/film_sources/source_settings.dart';
 import '../../data/sources/torrents.dart';
 import '../../data/playback/intro_db.dart' show SegmentKind;
 import '../../data/account/account.dart';
+import '../../core/platform/device_performance.dart' show DevicePerformance;
 import '../../core/platform/platform_detector.dart' show PlatformDetector;
 import '../../core/platform/tizen_tv.dart';
 import '../../data/phone_edit/phone_session.dart';
@@ -858,7 +863,43 @@ class _AccountTab extends StatelessWidget {
         ),
       ),
       const _ConnectedServices(),
+      if (DiscordStatus.here) const _DiscordSection(),
     ],
+  );
+}
+
+/// A computer: your Discord status says what you're doing here (data/discord). Phones and TVs
+/// have no way to set one, so they have no such section.
+class _DiscordSection extends StatelessWidget {
+  const _DiscordSection();
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: AppSettings.discord,
+    builder: (context, on, _) => _Section(
+      title: 'Discord',
+      subtitle: 'Your Discord status shows what you watch, listen to and read here while the Discord app is open on this computer. '
+          'Private Parties never show. Saved on this device.',
+      children: [
+        _Row(
+          title: 'Show on Discord',
+          subtitleWidget: ValueListenableBuilder<bool>(
+            valueListenable: DiscordPresence.connected,
+            builder: (context, linked, _) => Text(
+              !on ? 'Off: nothing from VyseTV on your status' : (linked ? 'Connected to Discord' : 'Waiting for the Discord app'),
+              style: const TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.35),
+            ),
+          ),
+          trailing: _Toggle(AppSettings.discord),
+        ),
+        if (on)
+          _Row(
+            title: 'Show titles',
+            subtitle: 'Names and posters of films, shows, songs, books and manga. Off: only "Watching a movie", "Listening to music" and the like',
+            trailing: _Toggle(AppSettings.discordTitles),
+          ),
+      ],
+    ),
   );
 }
 
@@ -1188,7 +1229,11 @@ class _AppearanceTab extends StatelessWidget {
         ),
       ),
       const _HomeLookSection(),
-      if (PlatformDetector.isTV()) const _Section(title: 'Interface', children: [_LeanRow()]),
+      if (PlatformDetector.isTV())
+        _Section(
+          title: 'Interface',
+          children: [const _LeanRow(), const _FrameTimingRow(), if (defaultTargetPlatform == TargetPlatform.android) const _RendererRow()],
+        ),
       if (_handheld) const _Section(title: 'Player', children: [_SidewaysRow()]),
       const _Navigation(),
     ],
@@ -1297,6 +1342,52 @@ class _LeanRow extends StatelessWidget {
       subtitle: 'Fewer animations and effects, so VyseTV stays quick on this TV. Switch it off for the full look if your TV keeps up',
       trailing: _Switch(value: on, onChanged: Lean.choose),
     ),
+  );
+}
+
+/// Settings → Appearance, on a TV: Flutter's frame graphs and a line of what the app runs with,
+/// over every page (core/frame_timing.dart), for a tester to photograph.
+class _FrameTimingRow extends StatelessWidget {
+  const _FrameTimingRow();
+
+  @override
+  Widget build(BuildContext context) => _Row(
+    title: 'Show frame timing',
+    subtitle: 'Graphs of how long each frame takes to draw, over every page, with the renderer, the picture memory in use and the screen size. For testing: a photo of it shows how this TV copes',
+    trailing: _Toggle(AppSettings.frameTiming),
+  );
+}
+
+/// Settings → Appearance, on an Android TV: what draws VyseTV, Skia or Impeller, picked here or
+/// by the app for this TV (RendererChoice in FlutterRendererPolicy.kt). It applies at the next
+/// start; a pick the TV can't start with is dropped by itself after two tries.
+class _RendererRow extends StatelessWidget {
+  const _RendererRow();
+
+  static String _label(String v) => switch (v) {
+    'skia' => 'Skia',
+    'impeller' => 'Impeller',
+    _ => 'Automatic',
+  };
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<String>(
+    valueListenable: AppSettings.renderer,
+    builder: (context, chosen, _) {
+      final auto = DevicePerformance.rendererAutomatic, now = DevicePerformance.renderer;
+      return _Row(
+        title: 'Renderer',
+        subtitle: 'What draws VyseTV. One can be quicker than the other on a given TV: compare them with the frame timing. '
+            'Automatic picks for this TV${auto == null ? '' : ' ($auto here)'}. A change applies the next time VyseTV starts'
+            '${now == null ? '' : '; $now draws it now'}',
+        below: _Choice<String>(
+          value: const ['skia', 'impeller'].contains(chosen) ? chosen : '',
+          options: const ['', 'skia', 'impeller'],
+          label: _label,
+          onChanged: AppSettings.renderer.set,
+        ),
+      );
+    },
   );
 }
 
@@ -1563,6 +1654,154 @@ class _PlaybackTab extends StatelessWidget {
       ),
       const _AutoplayOrder(),
       if (Torrents.supported) const _TorrentSection(),
+      const _NetworkSection(),
+    ],
+  );
+}
+
+/// Settings → Playback → Network: Encrypted DNS (EncryptedDns, data/net.dart), for this device.
+/// A preset applies at once; Custom asks for its server's address first, unless one was saved.
+class _NetworkSection extends StatelessWidget {
+  const _NetworkSection();
+
+  Future<void> _pick(BuildContext context, String choice) async {
+    if (choice != EncryptedDns.custom || EncryptedDns.parseAddress(AppSettings.dnsUrl.value) != null) {
+      AppSettings.dns.set(choice);
+      return;
+    }
+    await _ask(context);
+  }
+
+  Future<void> _ask(BuildContext context) async {
+    final saved = await showDialog<bool>(context: context, builder: (_) => const _DnsAddressDialog());
+    if (saved != true || !context.mounted) return;
+    showToast(context, const Text('Names are looked up with your server now', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)), icon: Icons.check_circle_rounded);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([AppSettings.dns, AppSettings.dnsUrl]),
+    builder: (context, _) {
+      final choice = EncryptedDns.choice;
+      return _Section(
+        title: 'Network',
+        children: [
+          _Row(
+            title: 'Encrypted DNS',
+            subtitle: "Look up the sites VyseTV uses over HTTPS with the service you pick, instead of your network's DNS. "
+                "It gets past DNS blocks and keeps the lookups private. Off: your network's DNS",
+            below: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal, // five options don't fit a phone's width
+                  child: _Choice<String>(
+                    value: choice,
+                    options: EncryptedDns.choices,
+                    label: (c) => c == EncryptedDns.custom ? 'Custom…' : EncryptedDns.label(c),
+                    onChanged: (c) => _pick(context, c),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  EncryptedDns.coverage(media3: PlayerEngine.isMedia3, tvPlayer: LinuxTv.isTv),
+                  style: const TextStyle(fontSize: 12.5, color: VyseColors.textFaint, height: 1.4),
+                ),
+              ],
+            ),
+          ),
+          if (choice == EncryptedDns.custom)
+            _Row(
+              title: 'Your server',
+              subtitle: EncryptedDns.server?.toString() ?? "No address saved, so your network's DNS is used",
+              trailing: _SmallButton(label: 'Change', icon: Icons.edit_outlined, onTap: () => _ask(context)),
+            ),
+        ],
+      );
+    },
+  );
+}
+
+/// The box a DNS-over-HTTPS server's address is typed into. "Check and save" asks it for a name
+/// first: an address that doesn't answer stays in the box with the reason under it, and nothing
+/// is saved.
+class _DnsAddressDialog extends StatefulWidget {
+  const _DnsAddressDialog();
+
+  @override
+  State<_DnsAddressDialog> createState() => _DnsAddressDialogState();
+}
+
+class _DnsAddressDialogState extends State<_DnsAddressDialog> {
+  final _address = TextEditingController(text: AppSettings.dnsUrl.value);
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _address.dispose();
+    super.dispose();
+  }
+
+  Future<void> _check() async {
+    final text = _address.text.trim();
+    if (_busy || text.isEmpty) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final problem = await EncryptedDns.chooseCustom(text);
+    if (!mounted) return;
+    if (problem == null) return Navigator.pop(context, true);
+    setState(() {
+      _busy = false;
+      _error = problem;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    backgroundColor: VyseColors.surface,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    title: const Text('DNS over HTTPS address', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+    content: SizedBox(
+      width: 420,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            "Your DNS service's DNS-over-HTTPS address. An IP address alone becomes https://<that address>/dns-query.",
+            style: TextStyle(color: VyseColors.textDim, height: 1.35),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _address,
+            autofocus: true,
+            enabled: !_busy,
+            autocorrect: false,
+            enableSuggestions: false,
+            keyboardType: TextInputType.url,
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _check(),
+            cursorColor: VyseColors.accent,
+            style: const TextStyle(fontSize: 14),
+            decoration: InputDecoration(
+              hintText: 'https://dns.example.com/dns-query',
+              hintStyle: const TextStyle(color: VyseColors.textFaint, fontSize: 14),
+              errorText: _error,
+              errorMaxLines: 3,
+            ),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+      TextButton(
+        onPressed: _busy || _address.text.trim().isEmpty ? null : _check,
+        child: Text(_busy ? 'Checking…' : 'Check and save', style: const TextStyle(fontWeight: FontWeight.w700)),
+      ),
     ],
   );
 }
@@ -2904,6 +3143,7 @@ class _AddonsTabState extends State<_AddonsTab> {
           ),
         ],
       ),
+      const _TmdbKeySection(),
       ValueListenableBuilder<List<Addon>>(
         valueListenable: Addons.list,
         builder: (context, list, _) => _Section(
@@ -2922,6 +3162,138 @@ class _AddonsTabState extends State<_AddonsTab> {
         ),
       ),
       const _AddonLists(),
+    ],
+  );
+}
+
+/// Settings → Addons → TMDB key, above Your addons: your own key from themoviedb.org, used for
+/// everything VyseTV asks TMDB instead of VyseTV's. TMDB checks it; it is kept in the keychain.
+class _TmdbKeySection extends StatelessWidget {
+  const _TmdbKeySection();
+
+  Future<void> _ask(BuildContext context) async {
+    final saved = await showDialog<bool>(context: context, builder: (_) => const _TmdbKeyDialog());
+    if (saved != true || !context.mounted) return;
+    showToast(context, const Text('Your TMDB key is used now', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)), icon: Icons.check_circle_rounded);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([TmdbKey.own, TmdbKey.stale]),
+    builder: (context, _) {
+      final own = TmdbKey.own.value;
+      final stale = TmdbKey.stale.value;
+      return _Section(
+        title: 'TMDB key',
+        subtitle: "Use your own key from themoviedb.org (Settings > API) instead of VyseTV's. It stays in this device's keychain and never goes to your VyseTV account.",
+        children: [
+          _Row(
+            title: !own ? "VyseTV's key is used" : (stale ? 'Key not accepted' : 'Your key'),
+            subtitle: !own
+                ? 'Add yours to use it instead'
+                : (stale ? "TMDB no longer accepts your key, so VyseTV's is used. Add a new one" : 'TMDB is asked with your key'),
+            trailing: own ? null : _SmallButton(label: 'Add your key', icon: Icons.key_rounded, primary: true, onTap: () => _ask(context)),
+            below: !own
+                ? null
+                : Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _SmallButton(label: 'Change key', icon: Icons.key_rounded, onTap: () => _ask(context)),
+                      _SmallButton(label: 'Remove', icon: Icons.delete_outline_rounded, danger: true, onTap: TmdbKey.remove),
+                    ],
+                  ),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+/// The box a TMDB key is pasted into. "Check and save" asks TMDB: a key TMDB doesn't take stays
+/// in the box with the reason under it, and nothing is saved.
+class _TmdbKeyDialog extends StatefulWidget {
+  const _TmdbKeyDialog();
+
+  @override
+  State<_TmdbKeyDialog> createState() => _TmdbKeyDialogState();
+}
+
+class _TmdbKeyDialogState extends State<_TmdbKeyDialog> {
+  final _key = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _key.dispose();
+    super.dispose();
+  }
+
+  Future<void> _check() async {
+    final text = _key.text.trim();
+    if (_busy || text.isEmpty) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    var saved = false;
+    var problem = "TMDB didn't accept that key. Check you copied all of it";
+    try {
+      saved = await TmdbKey.save(text);
+    } catch (_) {
+      problem = "Couldn't reach TMDB. Try again in a moment";
+    }
+    if (!mounted) return;
+    if (saved) return Navigator.pop(context, true);
+    setState(() {
+      _busy = false;
+      _error = problem;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    backgroundColor: VyseColors.surface,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    title: const Text('TMDB key', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+    content: SizedBox(
+      width: 420,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Sign in at themoviedb.org, open Settings > API, and copy your API key or your API Read Access Token.',
+            style: TextStyle(color: VyseColors.textDim, height: 1.35),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _key,
+            autofocus: true,
+            enabled: !_busy,
+            autocorrect: false,
+            enableSuggestions: false,
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _check(),
+            cursorColor: VyseColors.accent,
+            style: const TextStyle(fontSize: 14),
+            decoration: InputDecoration(
+              hintText: 'Paste your API key or API Read Access Token',
+              hintStyle: const TextStyle(color: VyseColors.textFaint, fontSize: 14),
+              errorText: _error,
+              errorMaxLines: 3,
+            ),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+      TextButton(
+        onPressed: _busy || _key.text.trim().isEmpty ? null : _check,
+        child: Text(_busy ? 'Checking…' : 'Check and save', style: const TextStyle(fontWeight: FontWeight.w700)),
+      ),
     ],
   );
 }

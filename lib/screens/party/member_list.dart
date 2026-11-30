@@ -8,6 +8,7 @@ import '../../data/account/account.dart';
 import '../../data/party/friends.dart';
 import '../../data/party/party.dart';
 import '../../widgets/common.dart';
+import '../../widgets/section_chrome.dart' show NetImage;
 import 'party_widgets.dart';
 
 const _panel = Color(0xFF0A0B13);
@@ -369,7 +370,7 @@ class _ActivityCard extends StatelessWidget {
               const SizedBox(width: 10),
               ClipRRect(
                 borderRadius: BorderRadius.circular(6),
-                child: CachedNetworkImage(imageUrl: 'https://image.tmdb.org/t/p/w92$poster', width: 38, height: 56, fit: BoxFit.cover),
+                child: CachedNetworkImage(imageUrl: 'https://image.tmdb.org/t/p/w92$poster', width: 38, height: 56, fit: BoxFit.cover, memCacheWidth: NetImage.decodeWidthFor(context, 38)),
               ),
             ],
           ],

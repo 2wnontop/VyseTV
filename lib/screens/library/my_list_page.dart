@@ -15,7 +15,9 @@ import '../../data/playback/watch_progress.dart';
 import '../../dpad/dpad_traversal.dart' show DpadStart;
 import '../../widgets/common.dart';
 import '../../widgets/voice_search.dart';
+import '../../widgets/media_rows.dart' show coverWidth, decodeWidth;
 import '../../widgets/page_scrollbar.dart';
+import '../../widgets/section_chrome.dart' show NetImage;
 import '../../data/trackers/tracker_hub.dart';
 import '../player/player_page.dart';
 
@@ -736,15 +738,20 @@ class _SelectBar extends StatelessWidget {
 
 // ───────────────────────── Tiles ─────────────────────────
 
-Widget _img(String? url) => url == null
-    ? const ColoredBox(color: VyseColors.surface, child: Center(child: Icon(Icons.movie_outlined, color: VyseColors.textFaint)))
-    : CachedNetworkImage(
+/// [url] filling its box, decoded at the size it is drawn: [width] real pixels, or worked out
+/// from the box (an addon's poster can be 2000 pixels wide).
+Widget _img(String? url, {int? width}) {
+  if (url == null) return const ColoredBox(color: VyseColors.surface, child: Center(child: Icon(Icons.movie_outlined, color: VyseColors.textFaint)));
+  Widget image(int? w) => CachedNetworkImage(
         imageUrl: url,
         fit: BoxFit.cover,
+        memCacheWidth: NetImage.note(url, w),
         fadeInDuration: const Duration(milliseconds: 250),
         placeholder: (_, _) => const ColoredBox(color: VyseColors.surface),
         errorWidget: (_, _, _) => const ColoredBox(color: VyseColors.surface),
       );
+  return width != null ? image(width) : LayoutBuilder(builder: (context, c) => image(decodeWidth(context, coverWidth(c))));
+}
 
 class _Check extends StatelessWidget {
   const _Check({required this.on});
@@ -823,7 +830,8 @@ class _PosterTile extends StatelessWidget {
               ),
             ),
             child: Stack(fit: StackFit.expand, children: [
-              Hero(tag: 'mylist/${m.key}', child: _img(m.poster())),
+              // (the decode width is worked out outside the Hero, so its flight back keeps this copy)
+              LayoutBuilder(builder: (context, c) => Hero(tag: 'mylist/${m.key}', child: _img(m.poster(), width: decodeWidth(context, coverWidth(c))))),
               // shade + actions on hover
               AnimatedOpacity(
                 opacity: hovered && !selecting ? 1 : 0,

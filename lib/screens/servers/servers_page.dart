@@ -856,7 +856,7 @@ class _Spotlight extends StatelessWidget {
             duration: const Duration(milliseconds: 1600),
             curve: Curves.easeOutCubic,
             builder: (context, s, child) => Transform.scale(scale: s, child: child),
-            child: serverImage(client.backdropOf(item), alignment: Alignment.topCenter),
+            child: serverImage(client.backdropOf(item), alignment: Alignment.topCenter, aspect: 16 / 9),
           ),
           const DecoratedBox(
             decoration: BoxDecoration(

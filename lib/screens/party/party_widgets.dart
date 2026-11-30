@@ -13,6 +13,7 @@ import '../../data/party/alerts.dart' show PartyMutes;
 import '../../data/party/friends.dart';
 import '../../data/party/party.dart';
 import '../../widgets/common.dart';
+import '../../widgets/section_chrome.dart' show NetImage;
 import 'dm_page.dart';
 import 'profile_library.dart';
 
@@ -73,7 +74,7 @@ class _Watching extends StatelessWidget {
           if (poster != null) ...[
             ClipRRect(
               borderRadius: BorderRadius.circular(6),
-              child: CachedNetworkImage(imageUrl: 'https://image.tmdb.org/t/p/w92$poster', width: 40, height: 60, fit: BoxFit.cover),
+              child: CachedNetworkImage(imageUrl: 'https://image.tmdb.org/t/p/w92$poster', width: 40, height: 60, fit: BoxFit.cover, memCacheWidth: NetImage.decodeWidthFor(context, 40)),
             ),
             const SizedBox(width: 12),
           ],
@@ -145,6 +146,8 @@ class PartyImage extends StatelessWidget {
       width: width,
       height: height,
       fit: BoxFit.cover,
+      // (the image proxy sends it at this size; TMDB's and Netflix's avatars come as they are)
+      memCacheWidth: NetImage.decodeWidthFor(context, width),
       fadeInDuration: const Duration(milliseconds: 160),
       placeholder: (_, _) => fallback,
       errorWidget: (_, _, _) => fallback,

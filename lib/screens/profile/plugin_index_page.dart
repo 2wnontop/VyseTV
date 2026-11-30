@@ -12,6 +12,7 @@ import '../../data/sources/addons.dart';
 import '../../data/sources/plugins/plugin_index.dart';
 import '../../dpad/dpad_traversal.dart';
 import '../../widgets/common.dart';
+import '../../widgets/section_chrome.dart' show NetImage;
 
 enum _Kind {
   all('All'),
@@ -452,7 +453,15 @@ class _Icon extends StatelessWidget {
       borderRadius: BorderRadius.circular(13),
       child: SizedBox.square(
         dimension: 46,
-        child: p.icon == null ? letter : CachedNetworkImage(imageUrl: p.icon!, fit: BoxFit.cover, errorWidget: (_, _, _) => letter, placeholder: (_, _) => letter),
+        child: p.icon == null
+            ? letter
+            : CachedNetworkImage(
+                imageUrl: p.icon!,
+                fit: BoxFit.cover,
+                memCacheWidth: NetImage.decodeWidthFor(context, 46),
+                errorWidget: (_, _, _) => letter,
+                placeholder: (_, _) => letter,
+              ),
       ),
     );
   }

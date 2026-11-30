@@ -26,10 +26,13 @@ import android.widget.FrameLayout
 import androidx.annotation.RequiresApi
 import com.vyse.player.DeferredSurfaceTextureListener
 import com.vyse.player.ExternalPlayerChannel
+import com.vyse.player.FlutterRenderer
 import com.vyse.player.FlutterRendererPolicy
+import com.vyse.player.RendererChoice
 import com.vyse.player.TvDetection
 import com.vyse.player.exoplayer.DoviBridge
 import com.vyse.player.exoplayer.ExoPlayerPlugin
+import com.vyse.player.exoplayer.VideoDecodeCheck
 import com.vyse.player.mpv.MpvAudioPlayerPlugin
 import com.vyse.player.mpv.MpvPlayerPlugin
 import com.vyse.player.shared.DeviceQuirks
@@ -93,7 +96,7 @@ class MainActivity : FlutterActivity() {
   @Suppress("DEPRECATION") // (as in upstream: the per-device choice has no other way in yet)
   override fun getFlutterShellArgs(): FlutterShellArgs {
     val args = super.getFlutterShellArgs()
-    val renderer = FlutterRendererPolicy.select(
+    val automatic = FlutterRendererPolicy.select(
       isEWaste = DeviceQuirks.isEWaste,
       manufacturer = Build.MANUFACTURER,
       isAndroidTv = TvDetection.isTv(this),
@@ -102,12 +105,21 @@ class MainActivity : FlutterActivity() {
       supportsVulkan11 = packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, 0x401000),
       is64Bit = Process.is64Bit()
     )
+    // VyseTV: a TV's owner can pick one in Settings > Appearance > Interface (RendererChoice)
+    val renderer = if (TvDetection.isTv(this)) RendererChoice.resolve(this, automatic) else automatic
+    rendererInUse = renderer
+    rendererAutomatic = automatic
     renderer.shellArgument?.let { args.add(it) }
     val lowRam = isLowRamClass()
     args.add("--old-gen-heap-size=${if (lowRam) 256 else defaultOldGenHeapSizeMegabytes()}")
-    Log.i(TAG, "Renderer ${renderer.diagnosticName}, little memory: $lowRam")
+    Log.i(TAG, "Renderer ${renderer.diagnosticName} (automatic: ${automatic.diagnosticName}), little memory: $lowRam")
     return args
   }
+
+  // What getFlutterShellArgs chose, for the app (vyse/device getPerformanceSignals): the frame
+  // timing readout and the Renderer row in Settings show it
+  private var rendererInUse: FlutterRenderer? = null
+  private var rendererAutomatic: FlutterRenderer? = null
 
   private fun memoryInfo(): Pair<ActivityManager, ActivityManager.MemoryInfo> {
     val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -279,6 +291,33 @@ class MainActivity : FlutterActivity() {
         result.success(runCatching { DoviBridge.capabilities(this) }.getOrDefault(emptyMap<String, Any?>()))
         return@setMethodCallHandler
       }
+      // VyseTV: whether this device's decoders take each quality of a stream, as its playlist
+      // describes them (lib/data/playback/decode_check.dart): "yes", "level", "no" or "unknown"
+      if (call.method == "videoDecodable") {
+        val asked = (call.argument<List<Map<String, Any?>>>("variants") ?: emptyList())
+        val app = applicationContext
+        Thread {
+          val answers = asked.map { v ->
+            runCatching {
+              VideoDecodeCheck.verdict(
+                app,
+                v["codecs"] as? String,
+                (v["width"] as? Number)?.toInt() ?: 0,
+                (v["height"] as? Number)?.toInt() ?: 0,
+                (v["frameRate"] as? Number)?.toDouble() ?: 0.0
+              )
+            }.getOrDefault("unknown")
+          }
+          runOnUiThread { result.success(answers) }
+        }.start()
+        return@setMethodCallHandler
+      }
+      // VyseTV: the app drew its first frames, so a renderer picked by hand stays (RendererChoice)
+      if (call.method == "rendererStarted") {
+        RendererChoice.confirm(this)
+        result.success(null)
+        return@setMethodCallHandler
+      }
       if (call.method != "getPerformanceSignals") {
         result.notImplemented()
         return@setMethodCallHandler
@@ -289,7 +328,10 @@ class MainActivity : FlutterActivity() {
           // the process's own bitness: cheap TV boxes often run a 32-bit system
           "is64Bit" to Process.is64Bit(),
           "isLowRamDevice" to activityManager.isLowRamDevice,
-          "totalMemBytes" to info.totalMem
+          "totalMemBytes" to info.totalMem,
+          // VyseTV: the renderer this start uses, and what the automatic choice is here
+          "renderer" to rendererInUse?.diagnosticName,
+          "rendererAutomatic" to rendererAutomatic?.diagnosticName
         )
       )
     }

@@ -61,8 +61,10 @@ import datetime
 import hashlib
 import json
 import os
+import plistlib
 import subprocess
 import sys
+import zipfile
 
 PLATFORMS = ['android-arm64-v8a', 'android-armeabi-v7a', 'android-x86_64', 'windows-x64', 'windows-x64-setup', 'linux-x64', 'linux-arm64', 'macos', 'ios',
              # TVs that can't install an update by themselves: their update box shows a QR code
@@ -108,8 +110,24 @@ def icon_url():
         return 'https://vysetv.cc/icon.png'
 
 
-def altstore_source(version, date, notes, f, page):
-    """An AltStore source with the Apple TV build (atvloadly tells a tvOS build by "tvos" in its name)."""
+def ipa_info(path):
+    """The build number and the lowest tvOS an .ipa says it needs (its Info.plist)."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            name = next(n for n in z.namelist() if n.count('/') == 2 and n.endswith('.app/Info.plist'))
+            info = plistlib.loads(z.read(name))
+        return str(info.get('CFBundleVersion') or ''), str(info.get('MinimumOSVersion') or '')
+    except (OSError, StopIteration, zipfile.BadZipFile, plistlib.InvalidFileException):
+        return '', ''
+
+
+def altstore_source(version, date, notes, f, page, path):
+    """An AltStore source with the Apple TV build (atvloadly tells a tvOS build by "tvos" in its name).
+
+    atvloadly takes a build as new when its entry differs and its date is a later day, or the same
+    day with another version: a rebuilt .ipa put out under the same version needs a later
+    --feed-date to reach Apple TVs that have the earlier one."""
+    build, min_os = ipa_info(path)
     return {
         'name': 'VyseTV for Apple TV',
         'identifier': 'cc.vysetv.source',
@@ -122,12 +140,12 @@ def altstore_source(version, date, notes, f, page):
             'iconURL': icon_url(),
             'versions': [{
                 'version': version,
-                'buildVersion': version,
+                'buildVersion': build or version,
                 'date': date,
                 'localizedDescription': notes or f'VyseTV {version}',
                 'downloadURL': f['urls'][0],
                 'size': f['size'],
-                'minOSVersion': '15.0',
+                'minOSVersion': min_os or '17.0',
             }],
         }],
     }
@@ -175,6 +193,7 @@ def main():
     ap.add_argument('--key', default=KEY, help='the release signing key (default: %(default)s)')
     ap.add_argument('--out', default=os.path.join('build', 'update'), help='where to write the two files (default: %(default)s)')
     ap.add_argument('--publish', action='store_true', help='copy them to the account server')
+    ap.add_argument('--feed-date', help="the date the Apple TV feed gives this version's build, YYYY-MM-DD (default: today); a later day makes atvloadly take a rebuilt .ipa of the same version as new")
     a = ap.parse_args()
 
     if not all(p.isdigit() for p in a.version.split('.')) or not 1 <= len(a.version.split('.')) <= 4:
@@ -186,6 +205,7 @@ def main():
         notes = open(a.notes_file, encoding='utf-8').read().strip()
 
     files = {}
+    paths = {}
     for entry in a.file:
         if len(entry) < 3:
             sys.exit('--file needs a platform, a file and at least one link')
@@ -198,6 +218,7 @@ def main():
         if bad:
             sys.exit(f'Links must start with https://: {bad[0]}')
         files[platform] = {'urls': urls, 'sha256': sha256_of(path), 'size': os.path.getsize(path)}
+        paths[platform] = path
         print(f'  {platform}: {os.path.getsize(path) / 1e6:.1f} MB, {len(urls)} link(s)')
 
     manifest = {'version': a.version, 'date': datetime.date.today().isoformat(), 'notes': notes, 'files': files}
@@ -224,7 +245,7 @@ def main():
     print(f'Wrote {path} and {path}.sig for version {a.version}')
     feeds = []
     for name, made in (
-        ('altstore.json', altstore_source(a.version, manifest['date'], notes, files['tvos'], a.page) if 'tvos' in files else None),
+        ('altstore.json', altstore_source(a.version, a.feed_date or manifest['date'], notes, files['tvos'], a.page, paths['tvos']) if 'tvos' in files else None),
         ('webosbrew.json', webosbrew_repo(a.version, notes, files['webos'], a.page, older=False) if 'webos' in files else None),
         ('webosbrew-older.json', webosbrew_repo(a.version, notes, files['webos-older'], a.page, older=True) if 'webos-older' in files else None),
     ):

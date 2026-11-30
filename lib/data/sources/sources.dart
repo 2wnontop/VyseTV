@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../subtitles/subtitles.dart' show SubtitleTrack;
+
 /// A playable stream. [referrer] and [userAgent] go to mpv's own options; [headers] go to
 /// mpv's http-header-fields.
 class StreamSource {
@@ -19,7 +21,12 @@ class StreamSource {
     this.audio,
     this.qualities = const [],
     this.playsUrlFirst = false,
+    this.subtitles = const [],
   });
+
+  /// Subtitle files made for this very stream, which its source gives with it (a Cinejoy
+  /// server's captions): listed first while it plays.
+  final List<SubtitleTrack> subtitles;
 
   /// The master playlist when the server has one (its qualities are read from it), otherwise
   /// the best single stream.

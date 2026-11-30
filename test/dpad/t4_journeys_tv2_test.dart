@@ -111,7 +111,8 @@ void main() {
     expect(find.textContaining('Chapter 3  ·  1 / 4'), findsOneWidget, reason: 'Right on the end card: the next chapter, at its first page');
     await Bed.left(t);
     await Bed.settle(t, rounds: 4);
-    expect(find.textContaining('Chapter 2  ·  1 / 4'), findsOneWidget, reason: 'Left at the top of the first page: the chapter before');
+    expect(find.textContaining('Chapter 2  ·  4 / 4'), findsOneWidget,
+        reason: 'Left at the top of the first page: the chapter before, at its last page (the page before this one in the story)');
     await _leave(t);
   }, variant: tv);
 

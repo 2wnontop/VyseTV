@@ -199,29 +199,31 @@ class AddonSection extends StatelessWidget {
   /// The collection cards after the rows ("More from …"). Off in Settings > Appearance > Home.
   final bool collections;
 
-  @override
-  Widget build(BuildContext context) {
+  /// Its rows, then its collection cards, each keyed by what it shows: on Home each is a child of
+  /// the page's list of its own, so that only those near the screen are built (and fetch and
+  /// decode their pictures).
+  List<Widget> pieces(BuildContext context) {
     final (rows, more) = AddonHome.split(addon);
     final cards = collections ? more.take(FanGrid.columns(context) * 2) : const <CatalogRef>[];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (var i = 0; i < rows.length; i++)
-          CatalogShelf(
-            key: ValueKey('catalog/${rows[i].key}'),
-            ref: rows[i],
-            posterWidth: posterWidth,
-            look: i < looks.length ? looks[i] : const ShelfLook(),
-          ),
-        if (cards.isNotEmpty)
-          FanGrid(
-            key: ValueKey('collections/${addon.manifestUrl}'),
-            title: 'More from ${addon.name}',
-            tiles: [for (final r in cards) CollectionTile(key: ValueKey(r.key), ref: r)],
-          ),
-      ],
-    );
+    return [
+      for (var i = 0; i < rows.length; i++)
+        CatalogShelf(
+          key: ValueKey('catalog/${rows[i].key}'),
+          ref: rows[i],
+          posterWidth: posterWidth,
+          look: i < looks.length ? looks[i] : const ShelfLook(),
+        ),
+      if (cards.isNotEmpty)
+        FanGrid(
+          key: ValueKey('collections/${addon.manifestUrl}'),
+          title: 'More from ${addon.name}',
+          tiles: [for (final r in cards) CollectionTile(key: ValueKey(r.key), ref: r)],
+        ),
+    ];
   }
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: pieces(context));
 }
 
 /// A catalog as a card: three of its posters fanned over its name. Opens it on Discover (on its

@@ -78,6 +78,8 @@ class MyPlaylist {
     required this.created,
     required this.updated,
     this.owner,
+    this.source,
+    this.part = 1,
   });
   final String id;
   final String name;
@@ -90,6 +92,14 @@ class MyPlaylist {
 
   /// Someone else's (seen on their profile), by name.
   final String? owner;
+
+  /// The YouTube playlist it was saved from (its list id), so saving that playlist again brings
+  /// this one up to date instead of making another.
+  final String? source;
+
+  /// Which part of [source] it holds, from 1: a YouTube playlist longer than one synced playlist
+  /// holds is kept as several ([MusicLibrary.rowBytes]).
+  final int part;
 
   int get seconds => tracks.fold(0, (s, t) => s + t.durationSeconds);
 
@@ -109,6 +119,8 @@ class MyPlaylist {
     created: created,
     updated: DateTime.now(),
     owner: owner,
+    source: source,
+    part: part,
   );
 
   Map<String, dynamic> toJson() => {
@@ -120,6 +132,8 @@ class MyPlaylist {
     'tracks': [for (final t in tracks) t.toJson()],
     'c': created.millisecondsSinceEpoch,
     'u': updated.millisecondsSinceEpoch,
+    'yt': ?source,
+    if (source != null && part > 1) 'ytPart': part,
   };
 
   static MyPlaylist? fromJson(Map<String, dynamic> j, {String? owner}) {
@@ -135,6 +149,8 @@ class MyPlaylist {
       created: DateTime.fromMillisecondsSinceEpoch((j['c'] as num?)?.toInt() ?? 0),
       updated: DateTime.fromMillisecondsSinceEpoch((j['u'] as num?)?.toInt() ?? 0),
       owner: owner,
+      source: j['yt'] is String && (j['yt'] as String).isNotEmpty ? j['yt'] as String : null,
+      part: (j['ytPart'] as num?)?.toInt() ?? 1,
     );
   }
 }
@@ -294,6 +310,84 @@ class MusicLibrary {
   static List<MusicTrack> _unique(Iterable<MusicTrack> t) {
     final seen = <String>{};
     return [for (final x in t) if (seen.add(x.id)) x];
+  }
+
+  // ── playlists saved from YouTube ──
+
+  /// The most one playlist may come to, written out: the account keeps 200 KB for one, and the
+  /// rest is room for its name, description and cover.
+  static const rowBytes = 190000;
+
+  /// [tracks] in order, in as few runs as there must be for each to fit in one playlist
+  /// ([budget] bytes of songs each).
+  static List<List<MusicTrack>> fitRows(List<MusicTrack> tracks, {int budget = rowBytes}) {
+    final out = <List<MusicTrack>>[[]];
+    var size = 0;
+    for (final t in tracks) {
+      final n = utf8.encode(json.encode(t.toJson())).length + 1;
+      if (size + n > budget && out.last.isNotEmpty) {
+        out.add([]);
+        size = 0;
+      }
+      out.last.add(t);
+      size += n;
+    }
+    return out;
+  }
+
+  /// Your playlists saved from the YouTube playlist [source], first part first.
+  static List<MyPlaylist> importedFrom(String source) {
+    final out = [for (final d in _playlists.items.value.values) if (d['yt'] == source) ?MyPlaylist.fromJson(d)];
+    out.sort((a, b) => a.part.compareTo(b.part));
+    return out;
+  }
+
+  /// Keeps the YouTube playlist [source] as a playlist of yours, synced like any other, or
+  /// brings the one saved from it before up to date (its songs become [tracks], its name [name];
+  /// its description, cover and who sees it stay as you left them). Never a second copy.
+  ///
+  /// A list too long for one playlist ([rowBytes]) is kept as several: "Name", "Name (part 2)"…
+  /// The ids, first part first.
+  static List<String> saveFromYouTube({
+    required String source,
+    required String name,
+    required List<MusicTrack> tracks,
+    String description = '',
+    String? cover,
+    bool public = true,
+  }) {
+    final had = importedFrom(source);
+    final base = name.trim().isNotEmpty ? name.trim() : (had.firstOrNull?.name ?? 'Playlist');
+    final about = description.length > 300 ? '${description.substring(0, 299).trimRight()}…' : description;
+    final runs = fitRows(_unique(tracks));
+    final now = DateTime.now();
+    final ids = <String>[];
+    for (var i = 0; i < runs.length; i++) {
+      final old = i < had.length ? had[i] : null;
+      final first = had.firstOrNull;
+      final label = i == 0 ? base : '$base (part ${i + 1})';
+      // the first part a moment newer, so the parts list in order (newest first)
+      final at = now.subtract(Duration(milliseconds: i));
+      final p = MyPlaylist(
+        id: old?.id ?? 'p${now.millisecondsSinceEpoch.toRadixString(36)}${math.Random().nextInt(1 << 20).toRadixString(36)}$i',
+        name: label,
+        description: old?.description ?? first?.description ?? about,
+        public: old?.public ?? first?.public ?? public,
+        tracks: runs[i],
+        cover: old != null ? old.cover : (first != null ? first.cover : cover),
+        created: old?.created ?? at,
+        updated: at,
+        source: source,
+        part: i + 1,
+      );
+      _playlists.put(p.id, p.toJson());
+      ids.add(p.id);
+    }
+    // parts no longer needed (the list got shorter)
+    for (final extra in had.skip(runs.length)) {
+      _playlists.remove(extra.id);
+    }
+    return ids;
   }
 
   // ── albums, artists and playlists you saved ──

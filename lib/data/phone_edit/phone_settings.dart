@@ -9,6 +9,8 @@ import '../../core/platform/tizen_tv.dart';
 import '../../core/nav_sections.dart';
 import '../../mpv/mpv.dart' show Upscaler;
 import '../app_settings.dart';
+import '../catalog/tmdb_key.dart' show TmdbKey;
+import '../net.dart' show EncryptedDns;
 import '../../core/lean.dart';
 import '../../screens/home/home_look.dart' show HomeCardSize, HomeCards;
 import '../playback/intro_db.dart' show SegmentKind;
@@ -401,6 +403,87 @@ class _FebBoxToken extends PhoneItem {
     } catch (_) {
       return const PhoneTook(null, PhoneNote("Couldn't reach FebBox. Try again in a moment.", bad: true));
     }
+  }
+}
+
+/// Your own TMDB key, pasted on the phone: checked with TMDB, then kept in the TV's keychain like
+/// one typed on the TV, and used instead of VyseTV's. It never comes back to the phone.
+class _TmdbKey extends PhoneItem {
+  _TmdbKey() : super('tmdb.key', 'TMDB key', "Your own key from themoviedb.org, used instead of VyseTV's. Kept in this TV's keychain; it never goes to your VyseTV account.");
+  @override
+  String get kind => 'secret';
+  @override
+  Map<String, Object?> get fields => {
+    'value': TmdbKey.own.value ? 'saved' : '',
+    'placeholder': 'Paste your API key or API Read Access Token',
+    'href': 'https://www.themoviedb.org/settings/api',
+    'hrefLabel': 'Where to find your TMDB key',
+    'button': 'Save',
+  };
+
+  @override
+  List<Listenable> get watched => [TmdbKey.own];
+  @override
+  Future<PhoneTook?> take(Map<String, Object?> change) async {
+    final key = change['v'];
+    if (key is! String || key.trim().isEmpty || key.length > 2000) return null;
+    try {
+      if (!await TmdbKey.save(key)) return const PhoneTook(null, PhoneNote("TMDB didn't accept that key. Check you copied all of it.", bad: true));
+      return const PhoneTook('Your TMDB key is used now', PhoneNote('Saved. TMDB is asked with your key now.'));
+    } catch (_) {
+      return const PhoneTook(null, PhoneNote("Couldn't reach TMDB. Try again in a moment.", bad: true));
+    }
+  }
+}
+
+/// Encrypted DNS (EncryptedDns, data/net.dart): off, a preset, or Custom, which needs its
+/// server's address first ([_DnsAddress]).
+class _Dns extends PhoneItem {
+  _Dns()
+    : super(
+        AppSettings.dns.key,
+        'Encrypted DNS',
+        "Look up the sites VyseTV uses over HTTPS with the service you pick, instead of your network's DNS. "
+            '${EncryptedDns.coverage(media3: PlayerEngine.isMedia3, tvPlayer: LinuxTv.isTv)}',
+      );
+  @override
+  String get kind => 'select';
+  @override
+  Map<String, Object?> get fields => {
+    'value': EncryptedDns.choice,
+    'options': [for (final c in EncryptedDns.choices) {'v': c, 'l': EncryptedDns.label(c)}],
+  };
+  @override
+  List<Listenable> get watched => [AppSettings.dns, AppSettings.dnsUrl];
+  @override
+  Future<PhoneTook?> take(Map<String, Object?> change) async {
+    final v = change['v'];
+    if (v is! String || !EncryptedDns.choices.contains(v)) return null;
+    if (v == EncryptedDns.custom && EncryptedDns.parseAddress(AppSettings.dnsUrl.value) == null) {
+      return const PhoneTook(null, PhoneNote('Type your server\'s address in "Custom DNS server" below first.', bad: true));
+    }
+    AppSettings.dns.set(v);
+    return PhoneTook('Encrypted DNS: ${EncryptedDns.label(v)}');
+  }
+}
+
+/// The Custom DNS-over-HTTPS server, typed on the phone: asked for a name first, then saved and
+/// used, as Check and save does on the TV.
+class _DnsAddress extends PhoneItem {
+  _DnsAddress() : super(AppSettings.dnsUrl.key, 'Custom DNS server', 'Its DNS-over-HTTPS address. Checked, then used. An IP address alone becomes https://<that address>/dns-query.');
+  @override
+  String get kind => 'text';
+  @override
+  Map<String, Object?> get fields => {'value': AppSettings.dnsUrl.value, 'max': 500, 'placeholder': 'https://dns.example.com/dns-query'};
+  @override
+  List<Listenable> get watched => [AppSettings.dnsUrl];
+  @override
+  Future<PhoneTook?> take(Map<String, Object?> change) async {
+    final v = change['v'];
+    if (v is! String || v.trim().isEmpty || v.length > 500) return null;
+    final problem = await EncryptedDns.chooseCustom(v);
+    if (problem != null) return PhoneTook(null, PhoneNote('$problem.', bad: true));
+    return PhoneTook('Encrypted DNS: your server', PhoneNote('Saved. Names are looked up with ${EncryptedDns.server} now.'));
   }
 }
 
@@ -953,6 +1036,9 @@ List<PhoneSection> phoneSections({required List<SubtitleFontChoice> fonts}) {
       _Group('Skip buttons the player offers'),
       for (final (k, name) in const [(SegmentKind.intro, 'Intro'), (SegmentKind.recap, 'Recap'), (SegmentKind.preview, 'Preview'), (SegmentKind.credits, 'Credits')])
         _SkipButton(k, name),
+      _Group('Network'),
+      _Dns(),
+      _DnsAddress(),
     ]),
     if (Torrents.supported)
       PhoneSection('torrents', 'Torrents', 'For torrent sources, with P2P streaming on.', [
@@ -1029,6 +1115,20 @@ List<PhoneSection> phoneSections({required List<SubtitleFontChoice> fonts}) {
       _Toggle(AppSettings.homeNames, 'Names under posters', 'The title and its year under each poster'),
       _Group('Interface'),
       _Lean(),
+      _Toggle(
+        AppSettings.frameTiming,
+        'Show frame timing',
+        'Graphs of how long each frame takes to draw, over every page, with the renderer, the picture memory in use and the screen size. For testing: a photo of it shows how this TV copes',
+      ),
+      if (defaultTargetPlatform == TargetPlatform.android)
+        _Choice<String>(
+          AppSettings.renderer,
+          'Renderer',
+          const [('', 'Automatic'), ('skia', 'Skia'), ('impeller', 'Impeller')],
+          sub: 'What draws VyseTV. One can be quicker than the other on a given TV: compare them with the frame timing. '
+              'Automatic picks for this TV. A change applies the next time VyseTV starts',
+          shown: (v) => const ['skia', 'impeller'].contains(v) ? v : '',
+        ),
       _Order<NavItem>(
         'nav',
         'Navigation',
@@ -1062,7 +1162,7 @@ List<PhoneSection> phoneSections({required List<SubtitleFontChoice> fonts}) {
         watched: [AppSettings.sourceOrder, AppSettings.sourcesOff, FebBox.signedIn],
       ),
     ]),
-    PhoneSection('addons', 'Addons', 'Stremio addons for sources and subtitles.', [_Addons()]),
+    PhoneSection('addons', 'Addons', 'Stremio addons for sources and subtitles.', [_TmdbKey(), _Addons()]),
     PhoneSection('debrid', 'Debrid', 'Stream torrents from a debrid service instead of peer to peer.', [
       _Choice<String>(
         AppSettings.debridProvider,

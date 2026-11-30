@@ -1,10 +1,13 @@
 // The lean interface for TVs (lib/core/lean.dart): who gets it, its switch in Settings and on
 // the phone page, and the plain pieces that stand in for the heavier drawing. What it saves is
 // measured in tv_cost_test.dart.
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/semantics.dart' show debugSemanticsDisableAnimations;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vyse_tv/core/baked_gradient.dart';
 import 'package:vyse_tv/core/lean.dart';
 import 'package:vyse_tv/core/platform/platform_detector.dart';
 import 'package:vyse_tv/data/app_settings.dart';
@@ -72,6 +75,49 @@ void main() {
     expect(Lean.on, isTrue);
   }, variant: tv);
 
+  testWidgets('Settings > Appearance on a TV: Show frame timing lays the graphs and a line over every page', (t) async {
+    Lean.decide();
+    await openSettings(t, 'Appearance');
+    await Bed.settle(t);
+    final title = find.text('Show frame timing');
+    expect(title, findsOneWidget);
+    final row = find.ancestor(of: title, matching: find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Row'));
+    final toggle = find.descendant(of: row.first, matching: find.byType(Pressable));
+    expect(find.byType(PerformanceOverlay), findsNothing);
+    try {
+      await pressOn(t, toggle);
+      expect(AppSettings.frameTiming.value, isTrue);
+      expect(find.byType(PerformanceOverlay), findsOneWidget);
+      expect(find.textContaining(RegExp(r'pictures .* MB cached, \d+ in use .* px, 960x540')), findsOneWidget, reason: 'the line: pictures in use and the screen');
+      await Bed.down(t);
+      expect(find.byType(PerformanceOverlay), findsOneWidget, reason: 'it never takes focus: the remote goes on working the page');
+      await pressOn(t, toggle);
+      expect(find.byType(PerformanceOverlay), findsNothing);
+    } finally {
+      AppSettings.frameTiming.set(false);
+      await t.pump();
+    }
+  }, variant: tv);
+
+  testWidgets('Settings > Appearance on an Android TV: the renderer, Automatic until one is picked', (t) async {
+    Lean.decide();
+    await openSettings(t, 'Appearance');
+    await Bed.settle(t);
+    final row = find.ancestor(of: find.text('Renderer'), matching: find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Row'));
+    expect(row, findsOneWidget);
+    for (final label in ['Automatic', 'Skia', 'Impeller']) {
+      expect(find.descendant(of: row, matching: find.text(label)), findsOneWidget);
+    }
+    try {
+      await pressOn(t, find.ancestor(of: find.descendant(of: row, matching: find.text('Skia')), matching: find.byType(Pressable)).first);
+      expect(AppSettings.renderer.value, 'skia', reason: 'read by the activity at the next start');
+      await pressOn(t, find.ancestor(of: find.descendant(of: row, matching: find.text('Automatic')), matching: find.byType(Pressable)).first);
+      expect(AppSettings.renderer.value, '');
+    } finally {
+      AppSettings.renderer.set('');
+    }
+  }, variant: tv);
+
   test('the phone page has the same switch', () async {
     Lean.decide();
     final item = phoneSections(fonts: const [SubtitleStyle.defaultFont]).expand((s) => s.items).firstWhere((i) => i.id == 'device.lean');
@@ -85,12 +131,52 @@ void main() {
 
   testWidgets('a scrim is laid only as far as it reaches, with the same colours where it is', (t) async {
     await t.pumpWidget(framed(const Stack(fit: StackFit.expand, children: [Scrim.left(alphas: [.8, .2, 0], stops: [0, .25, .5])])));
-    final box = t.renderObject<RenderBox>(find.byType(DecoratedBox));
+    final box = t.renderObject<RenderBox>(find.byType(GradientBox));
     expect(box.size, const Size(200, 200), reason: 'half of the 400 it is over: clear from its last stop on');
     expect(box.localToGlobal(Offset.zero).dx, t.getTopLeft(find.byType(Stack)).dx, reason: 'from its own edge');
-    final g = (t.widget<DecoratedBox>(find.byType(DecoratedBox)).decoration as BoxDecoration).gradient! as LinearGradient;
+    final g = t.widget<GradientBox>(find.byType(GradientBox)).gradient as LinearGradient;
     expect(g.stops, [0, .5, 1], reason: 'its stops, over the shorter box, fall on the same pixels');
     expect(g.colors.last.a, 0);
+  });
+
+  // lib/core/baked_gradient.dart: on a TV a gradient is drawn from a picture of itself made once
+  // (a strip for a scrim, a small picture for a glow), not by a gradient shader every frame
+  testWidgets('on a TV a gradient is drawn from a picture of itself, and looks the same', (t) async {
+    const bg = Color(0xFF07080F);
+    final gradients = <Gradient>[
+      const LinearGradient(begin: Alignment.centerLeft, end: Alignment.centerRight, colors: [Color(0xE007080F), Color(0x8C07080F), Color(0x0007080F)], stops: [0, .56, 1]),
+      const LinearGradient(begin: Alignment.bottomCenter, end: Alignment.topCenter, colors: [Color(0xFF07080F), Color(0xC707080F), Color(0x0007080F)], stops: [0, .37, 1]),
+      const LinearGradient(begin: Alignment.bottomLeft, end: Alignment.topRight, colors: [Color(0xF0000000), Color(0x55000000), Color(0x00000000)], stops: [0, .45, .8]),
+      RadialGradient(center: const Alignment(0, .75), radius: .9, colors: [bg.withValues(alpha: .55), bg.withValues(alpha: 0)]),
+      const RadialGradient(colors: [Color(0x1FFF8A1A), Color(0x0F7A5CFF), Color(0x0007080F)], stops: [0, .45, 1]),
+    ];
+    final key = GlobalKey();
+    Future<Uint8List> shot(Gradient g, bool baked) async {
+      BakedGradient.debugOn = baked;
+      await t.pumpWidget(framed(RepaintBoundary(key: key, child: ColoredBox(color: const Color(0xFF3A4A6A), child: GradientBox(gradient: g)))));
+      expect(find.byType(BakedGradient), baked ? findsOneWidget : findsNothing);
+      late Uint8List bytes;
+      await t.runAsync(() async {
+        final image = await (key.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 2);
+        bytes = (await image.toByteData())!.buffer.asUint8List();
+        image.dispose();
+      });
+      return bytes;
+    }
+
+    try {
+      for (final g in gradients) {
+        final shader = await shot(g, false), picture = await shot(g, true);
+        var worst = 0;
+        for (var i = 0; i < shader.length; i++) {
+          final d = (shader[i] - picture[i]).abs();
+          if (d > worst) worst = d;
+        }
+        expect(worst, lessThanOrEqualTo(2), reason: '$g: no pixel more than 2 levels of 255 from the shader (its own dithering is 1)');
+      }
+    } finally {
+      BakedGradient.debugOn = null;
+    }
   });
 
   testWidgets('a list melts at its ends, and on a TV is cut plain', (t) async {

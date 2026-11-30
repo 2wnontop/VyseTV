@@ -136,10 +136,10 @@ void main() {
       return isSwitch && inTmdbRow;
     }
 
-    // (down the page past Install and Browse plugins, then along each addon's row)
+    // (down the page past Install, Browse plugins and the TMDB key's Add, then along each addon's row)
     for (var i = 0; i < 24 && !onTmdbSwitch(); i++) {
       final at = Bed.focused();
-      await (at.contains('_Switch') || at.contains("'Install'") || at.contains("'Browse plugins'") ? Bed.down(t) : Bed.right(t));
+      await (at.contains('_Switch') || at.contains("'Install'") || at.contains("'Browse plugins'") || at.contains("'Add your key'") ? Bed.down(t) : Bed.right(t));
     }
     expect(onTmdbSwitch(), isTrue, reason: "the arrows reach TMDB's switch (${Bed.focused()})");
     await Bed.ok(t);
@@ -197,12 +197,10 @@ void main() {
     final at = mark();
     await Bed.pumpShell(t);
     await Bed.dpadMode(t);
-    expect(find.text('Popular · Movies'), findsOneWidget);
-    expect(find.text('Hot right now'), findsOneWidget, reason: "TMDB's rows stay while it is on");
-    expect(since(at).where((r) => r.contains('lantern.test/catalog/series/last-videos')), isEmpty, reason: 'a catalog that needs ids is never asked');
     await Bed.picture(t, 'meta_addons/home_tmdb_on');
 
     await seek(t, 'Popular · Movies', key: Bed.down);
+    expect(find.text('Popular · Movies'), findsOneWidget);
     await Bed.ok(t);
     expect(find.byType(DetailsPage), findsOneWidget);
     final film = t.widget<DetailsPage>(find.byType(DetailsPage)).media;
@@ -213,6 +211,9 @@ void main() {
     await Bed.picture(t, 'meta_addons/details_film');
     await Bed.back(t);
     expect(find.byType(DetailsPage), findsNothing);
+    // (Home builds only the rows near the screen: those further down are looked for down it)
+    expect(await Bed.anywhereOnHome(t, find.text('Hot right now')), isTrue, reason: "TMDB's rows stay while it is on");
+    expect(since(at).where((r) => r.contains('lantern.test/catalog/series/last-videos')), isEmpty, reason: 'a catalog that needs ids is never asked');
     await done(t);
   }, variant: screen);
 
@@ -221,23 +222,24 @@ void main() {
     final at = mark();
     await Bed.pumpShell(t);
     await Bed.dpadMode(t);
-    expect(find.text('Hot right now'), findsNothing);
-    expect(find.text('Streaming services'), findsNothing);
-    expect(find.text('Popular · Series'), findsOneWidget);
-    expect(find.text('More from Lantern'), findsOneWidget, reason: 'the catalogs past the first five are cards');
-    expect(find.text('Explore genres'), findsOneWidget);
-    expect(find.text('Comedy'), findsOneWidget, reason: "the genre cards are the catalog's genres");
-    final tmdb = since(at).where((r) => r.contains('api.themoviedb.org')).toList();
-    expect(tmdb, isEmpty, reason: 'TMDB is off: $tmdb');
     await Bed.picture(t, 'meta_addons/home_tmdb_off');
 
     await seek(t, 'More from Lantern', key: Bed.down, max: 24);
+    expect(find.text('More from Lantern'), findsOneWidget, reason: 'the catalogs past the first five are cards');
     await Bed.ok(t);
     expect(find.byType(DiscoverPage), findsOneWidget);
     expect(['list3', 'year'], contains(t.widget<DiscoverPage>(find.byType(DiscoverPage)).catalog?.catalog.id), reason: 'the card\'s own catalog');
     await Bed.picture(t, 'meta_addons/collection_discover');
     await Bed.back(t);
     expect(find.byType(DiscoverPage), findsNothing);
+    // (Home builds only the rows near the screen: the rest are looked for down it)
+    expect(await Bed.anywhereOnHome(t, find.text('Hot right now')), isFalse);
+    expect(await Bed.anywhereOnHome(t, find.text('Streaming services')), isFalse);
+    expect(await Bed.anywhereOnHome(t, find.text('Popular · Series')), isTrue);
+    expect(await Bed.anywhereOnHome(t, find.text('Explore genres')), isTrue);
+    expect(await Bed.anywhereOnHome(t, find.text('Comedy')), isTrue, reason: "the genre cards are the catalog's genres");
+    final tmdb = since(at).where((r) => r.contains('api.themoviedb.org')).toList();
+    expect(tmdb, isEmpty, reason: 'TMDB is off: $tmdb');
     await done(t);
   }, variant: screen);
 
@@ -262,6 +264,7 @@ void main() {
     await Bed.pumpShell(t);
     await Bed.dpadMode(t);
 
+    await seek(t, 'More from Atlas', key: Bed.down, max: 30);
     final grid = find.ancestor(of: find.text('More from Atlas'), matching: find.byType(FanGrid));
     expect(grid, findsOneWidget);
     final cols = FanGrid.columns(t.element(grid));
@@ -270,9 +273,7 @@ void main() {
     expect([for (final e in tiles.evaluate()) (e.widget as CollectionTile).ref.catalog.id], [for (var i = 6; i < 6 + cols * 2; i++) 'atlas$i'],
         reason: 'the catalogs after the five rows, in order');
     final last = MetaAddons.catalogTitle(atlas.catalogs.last);
-    expect(find.text(last), findsNothing, reason: 'the rest are not on Home');
 
-    await seek(t, 'More from Atlas', key: Bed.down, max: 30);
     await Bed.picture(t, 'meta_addons/many_catalogs_home');
     await Bed.ok(t);
     await Bed.settle(t, rounds: 4);
@@ -281,6 +282,7 @@ void main() {
     await Bed.picture(t, 'meta_addons/many_catalogs_discover');
     await Bed.back(t);
     expect(find.byType(DiscoverPage), findsNothing);
+    expect(await Bed.anywhereOnHome(t, find.text(last)), isFalse, reason: 'the rest are not on Home');
     await done(t);
   }, variant: screen);
 
@@ -288,13 +290,14 @@ void main() {
     await start(t, addons: [hollow]);
     await Bed.pumpShell(t);
     await Bed.dpadMode(t);
-    expect(find.text('Fine · Movies'), findsOneWidget);
-    expect(find.text('Empty · Movies'), findsNothing);
-    expect(find.text('Broken · Movies'), findsNothing);
-    expect(find.text("Couldn't load this row."), findsNothing);
-    // and a remote goes from the hero to Continue watching to the row that is there
+    // a remote goes from the hero to Continue watching to the row that is there
     await seek(t, 'Fine · Movies', key: Bed.down);
+    expect(find.text('Fine · Movies'), findsOneWidget);
     await Bed.picture(t, 'meta_addons/hollow_rows');
+    // (Home builds only the rows near the screen: the rest are looked for down it)
+    expect(await Bed.anywhereOnHome(t, find.text('Empty · Movies')), isFalse);
+    expect(await Bed.anywhereOnHome(t, find.text('Broken · Movies')), isFalse);
+    expect(await Bed.anywhereOnHome(t, find.text("Couldn't load this row.")), isFalse);
     await done(t);
   }, variant: screen);
 
@@ -479,8 +482,8 @@ void main() {
     await start(t, addons: [shelfmark]);
     await Bed.pumpShell(t);
     await Bed.dpadMode(t);
-    expect(find.text('Popular · Collections'), findsOneWidget);
     await seek(t, 'Popular · Collections', key: Bed.down);
+    expect(find.text('Popular · Collections'), findsOneWidget);
     // (Down comes into the row on the card nearest the one above it: here, See all)
     await seek(t, 'PosterCard', key: Bed.left);
     await Bed.ok(t);
@@ -625,9 +628,11 @@ void main() {
   testWidgets('a catalog of landscape pictures gets landscape cards on Home', (t) async {
     await start(t, addons: [hollow]);
     await Bed.pumpShell(t);
+    // (the row may be just below the screen, built and laid out before it is in sight)
     final card = find.descendant(
-      of: find.ancestor(of: find.text('Fine · Movies'), matching: find.byType(DpadRevealBlock)).first,
-      matching: find.byType(PosterCard),
+      of: find.ancestor(of: find.text('Fine · Movies', skipOffstage: false), matching: find.byType(DpadRevealBlock, skipOffstage: false)).first,
+      matching: find.byType(PosterCard, skipOffstage: false),
+      skipOffstage: false,
     ).first;
     final size = t.getSize(card);
     expect(size.width > size.height, isTrue, reason: '$size');
@@ -638,7 +643,7 @@ void main() {
     await start(t, addons: [lantern], tmdb: false);
     await Bed.pumpShell(t);
     await Bed.dpadMode(t);
-    final ctx = t.element(find.byType(PosterCard).first);
+    final ctx = t.element(find.byType(PosterCard, skipOffstage: false).first);
     expect(await openStremioLink(ctx, 'stremio:///search?search=long%20night'), isTrue);
     await Bed.settle(t);
     expect(find.byWidgetPredicate((w) => w is SearchPage && w.query == 'long night'), findsOneWidget);

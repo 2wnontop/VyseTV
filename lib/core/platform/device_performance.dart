@@ -38,6 +38,7 @@ class DevicePerformance {
   bool? _is64Bit;
   bool? _isLowRam;
   int? _totalMemBytes;
+  String? _renderer, _rendererAutomatic;
 
   /// Get the singleton, detecting hardware signals on first call.
   /// [override] is the persisted SettingsService.visualEffects value.
@@ -53,6 +54,8 @@ class DevicePerformance {
       _is64Bit = result['is64Bit'] == true;
       _isLowRam = result['isLowRamDevice'] == true;
       _totalMemBytes = (result['totalMemBytes'] as num?)?.toInt();
+      _renderer = result['renderer'] as String?;
+      _rendererAutomatic = result['rendererAutomatic'] as String?;
       _autoReduced =
           _is64Bit == false ||
           _isLowRam == true ||
@@ -93,6 +96,14 @@ class DevicePerformance {
   /// Total device RAM as reported by the platform, or null off-Android /
   /// before init. Used to scale memory-watchdog thresholds to the device.
   static int? get totalMemBytes => _singleton.instance?._totalMemBytes;
+
+  /// VyseTV: what draws the app on an Android device ("Skia" or "Impeller"), as the activity
+  /// chose it before the engine started; null elsewhere, or with an older build.
+  static String? get renderer => _singleton.instance?._renderer;
+
+  /// VyseTV: what the activity's own policy picks on this device, whatever was picked by hand
+  /// (Settings > Appearance > Interface on an Android TV).
+  static String? get rendererAutomatic => _singleton.instance?._rendererAutomatic;
 
   /// Auto-detected low-end hardware (32-bit process / low-RAM / ≤2.2 GiB),
   /// independent of the visual-effects override. Use this for decisions tied to

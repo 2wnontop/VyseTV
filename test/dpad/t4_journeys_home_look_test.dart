@@ -142,8 +142,9 @@ void main() {
     await asDevice(t);
     await Bed.pumpShell(t);
     expect(onHome(find.byType(HeroCarousel)), findsOneWidget);
-    expect(onHome(find.byType(GenreGrid)), findsOneWidget);
-    expect(onHome(find.byType(Top10Card)), findsWidgets);
+    // (Home builds only the rows near the screen: those further down are looked for down it)
+    expect(await Bed.anywhereOnHome(t, onHome(find.byType(GenreGrid))), isTrue);
+    expect(await Bed.anywhereOnHome(t, onHome(find.byType(Top10Card))), isTrue);
 
     AppSettings.homeHero.set(false);
     await Bed.settle(t, rounds: 3);
@@ -152,9 +153,9 @@ void main() {
 
     AppSettings.homeCards.set('posters');
     await Bed.settle(t, rounds: 3);
-    expect(onHome(find.byType(LandscapeCard)), findsNothing);
-    expect(onHome(find.byType(Top10Card)), findsNothing);
-    expect(onHome(find.byType(RankTag)), findsWidgets, reason: 'a top 10 is posters with their place on them');
+    expect(await Bed.anywhereOnHome(t, onHome(find.byType(LandscapeCard))), isFalse);
+    expect(await Bed.anywhereOnHome(t, onHome(find.byType(Top10Card))), isFalse);
+    expect(await Bed.anywhereOnHome(t, onHome(find.byType(RankTag))), isTrue, reason: 'a top 10 is posters with their place on them');
     final posters = onHome(find.byType(PosterCard));
     final poster = t.getSize(posters.first);
     for (var i = 0; i < posters.evaluate().length; i++) {
@@ -169,7 +170,7 @@ void main() {
     AppSettings.homeCards.set('backdrops');
     AppSettings.homeLogos.set(false);
     await Bed.settle(t, rounds: 3);
-    expect(onHome(find.byType(PosterCard)), findsNothing);
+    expect(await Bed.anywhereOnHome(t, onHome(find.byType(PosterCard))), isFalse);
     final card = onHome(find.byType(LandscapeCard)).first;
     expect(nameShows(t, card, t.widget<LandscapeCard>(card).media.title), isTrue, reason: 'the name, not the logo art');
     AppSettings.homeLogos.set(true);
@@ -178,7 +179,7 @@ void main() {
 
     AppSettings.homeCategories.set(false);
     await Bed.settle(t, rounds: 3);
-    expect(onHome(find.byType(GenreGrid)), findsNothing);
+    expect(await Bed.anywhereOnHome(t, onHome(find.byType(GenreGrid))), isFalse);
 
     final size = t.getSize(onHome(find.byType(LandscapeCard)).first).width;
     AppSettings.homeCardSize.set('larger');
@@ -187,8 +188,17 @@ void main() {
 
     look();
     await Bed.settle(t, rounds: 3);
-    // (a TV is in D-pad mode: focus left the hero for a row when it went, and the page followed)
-    await scrollHome(t, 0);
+    // (a TV is in D-pad mode: focus left the hero for a row when it went, and the page followed.
+    // A remote goes back up to it: the page is not moved from under the focused card, whose row
+    // Home lets go of when it is far out of sight.)
+    if (OnScreens.current == Screens.tv) {
+      for (var i = 0; i < 16 && !Bed.focused().contains('_PlayButton'); i++) {
+        await Bed.up(t);
+      }
+      await Bed.settle(t, rounds: 2);
+    } else {
+      await scrollHome(t, 0);
+    }
     expect(onHome(find.byType(HeroCarousel)), findsOneWidget, reason: 'and back');
   }, variant: screens);
 

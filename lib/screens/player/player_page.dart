@@ -16,6 +16,7 @@ import '../../core/logs/sub_log.dart';
 import '../../core/theme.dart';
 import '../../data/app_settings.dart';
 import '../../data/playback/audio_focus.dart';
+import '../../data/playback/decode_check.dart';
 import '../../data/anime/anilist.dart' show Anime, AniList;
 import '../../data/sources/addons.dart';
 import '../../data/sources/badges.dart';
@@ -57,6 +58,7 @@ import '../../data/subtitles/subtitle_match.dart';
 import '../../data/subtitles/subtitles.dart' as sub;
 import '../../data/catalog/meta_addons.dart';
 import '../../data/catalog/tmdb.dart' hide Video;
+import '../../data/discord/discord_status.dart';
 import '../../widgets/common.dart';
 import '../../widgets/dialogs/debrid_consent.dart';
 import '../../widgets/dialogs/p2p_consent.dart';
@@ -73,7 +75,9 @@ import 'player_info.dart';
 import 'player_menus.dart';
 import 'caption_overlay.dart';
 import 'picture_shape.dart';
+import 'seek_burst.dart';
 import 'sources_page.dart';
+import 'volume_slider.dart';
 import '../../media_servers/media_servers.dart' show serverError;
 import 'subtitle_sync_panel.dart';
 import '../../core/platform/platform_detector.dart' show PlatformDetector;
@@ -615,6 +619,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
   double? _brightness;
   bool _brightnessChanged = false;
   bool _dragBrightness = false;
+  double _swipeLevel = 0; // where the swipe has the volume, before it rests on 100% (snapToFullVolume)
   bool _panel = false;
   bool _sync = false; // subtitle sync panel
   double _subOffset = 0; // seconds added to subtitle times
@@ -727,6 +732,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
         if (mounted) setState(() => _playing = v);
         if (!v) _saveProgress();
         if (v) _track(playing: true);
+        if (v) _discord();
         _partyReport();
       }))
       ..add(_player.streams.buffering.listen((v) {
@@ -756,6 +762,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
           if (!landed && DateTime.now().difference(_seekAt) < const Duration(seconds: 15)) return;
           _seekTarget = null;
           _position.value = p; // land the bar right away
+          _discord(); // (Discord's bar too)
         }
         final secs = p.inMilliseconds / 1000;
         _autoSync?.position(secs);
@@ -767,7 +774,10 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
         _checkUpNext(p);
         _checkSegment(p);
         if (DateTime.now().difference(_savedAt) > const Duration(seconds: 10)) _saveProgress();
-        if (!_started && !_buffering && p > Duration.zero && mounted) setState(() => _started = true);
+        if (!_started && !_buffering && p > Duration.zero && mounted) {
+          setState(() => _started = true);
+          _discord();
+        }
       }))
       ..add(_player.streams.duration.listen((d) {
         if (!_reopening && d > Duration.zero) _duration.value = d + _offsetDur;
@@ -796,8 +806,12 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
       ..add(_player.streams.track.listen((t) { if (mounted) setState(() => _audioNow = t.audio); }))
       ..add(_player.streams.log.listen(_mpvLog))
       ..add(_player.streams.log.listen(_watchForDroppedPart))
+      ..add(_player.streams.log.listen(_watchForBusyServer))
       // (the report card: the first frame, and why it did not play)
       ..add(_player.streams.playbackRestart.listen((_) {
+        // (a seek has landed: the next of a run of skips may go, and the picture is back)
+        _seekBurst.landed();
+        _frozen.frame();
         _reportFirstFrame();
         _usenetFirstFrame();
       }))
@@ -836,6 +850,10 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
         if (!ownBudget) ('demuxer-max-bytes', '400MiB'),
         if (!ownBudget) ('demuxer-max-back-bytes', '128MiB'), // ~30 s+ behind even at 4K
         ('demuxer-seekable-cache', 'yes'),
+        // (Android: a rebuffer waits for 5 s of the video before it goes on, as Media3 does,
+        // LoadControlPolicy. mpv's own 1 s made a link that barely keeps up with a 4K stream
+        // stop every few seconds. A live stream sets its own, file-local.)
+        if (ownBudget) ('cache-pause-wait', '5'),
       ]) {
         unawaited(mpv.setProperty(k, v));
       }
@@ -958,6 +976,8 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     _hide?.cancel();
     _noteTimer?.cancel();
     _reopenTimer?.cancel();
+    _seekBurst.cancel();
+    _frozen.stop();
     // (for every player, not only one in a room: it was left running for 25 seconds after
     // the page had gone)
     _startTimer?.cancel();
@@ -989,6 +1009,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     }
     _player.dispose();
     PartyPresence.stopped();
+    DiscordStatus.video.hide(this);
     _position.dispose();
     _duration.dispose();
     _buffered.dispose();
@@ -1047,10 +1068,43 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     }
     final url = _playUrl;
     if (_sources.isNotEmpty && _sources[_source].hls) {
+      final src = _sources[_source];
+      // Auto: Media3 was given the whole master, and its plugin carried on with mpv on it
+      if (src.qualities.isEmpty && _variant == null && _variants.isNotEmpty && url == src.url) {
+        unawaited(_narrowForMpv(src));
+        return;
+      }
       StreamProxy.instance.fragmentedStart(url, 0).then((start) {
         if (mounted && url == _playUrl && start != null) _fragmented = true;
       }, onError: (Object _) {});
     }
+  }
+
+  /// Media3 was playing a whole master (Auto) when it handed the video to mpv, and its plugin
+  /// carried on with mpv on that master. mpv is never handed a master with several qualities
+  /// (FFmpeg opens and probes every one of them, one after another, before it plays a frame: see
+  /// [_playSource]), so it is opened again here, where the video is, on the quality it starts on
+  /// on the mpv engine ([_mpvStart]), from the master narrowed to that one.
+  Future<void> _narrowForMpv(StreamSource src) async {
+    final pick = _mpvStart(_variants);
+    final at = _position.value;
+    final url = StreamProxy.narrow(src.url, _variants[pick].url);
+    setState(() => _variant = pick);
+    _playUrl = url;
+    final proxy = StreamProxy.instance;
+    final frag = await proxy.fragmentedStart(url, 0).then((s) => s != null, onError: (Object _) => false);
+    final tl = frag ? await proxy.timeline(url).catchError((Object _) => null) : null;
+    if (!mounted || url != _playUrl || src != _sources[_source]) return;
+    _timeline = tl;
+    _fragmented = frag && tl == null;
+    _holdAt(at);
+    final watched = _watched;
+    final watching = watched != null && (_startTimer?.isActive ?? false);
+    final reopen = _reopenAt(at);
+    // (the reopen is the newest load from here, numbered as it starts: the start-up watch goes
+    // on with it)
+    if (watching) _watchStart(watched.$1, _openSeq);
+    await reopen;
   }
 
   (String, String)? _rePick; // a built-in subtitle to find again after Media3 handed over to mpv
@@ -1067,7 +1121,12 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
   bool get _nativeHlsSeek => _notMpv && !_player.mpvCore;
   String? _timeline; // fMP4 played as a segment timeline (StreamProxy.timeline): seeks natively
   double _offset = 0;
-  bool _reopening = false;
+  // Opens of the same video at another spot still on their way. Counted, not a flag: a run of
+  // skips on an fMP4 stream could start a reopen while the one before was still opening, and the
+  // first to finish cleared the flag for both (the bar and the black veil then went by a file
+  // that was being replaced).
+  int _reopens = 0;
+  bool get _reopening => _reopens > 0;
   bool _veil = false; // black over the video while a reopen swaps streams, so it doesn't flicker
   Timer? _reopenTimer;
   Duration get _offsetDur => Duration(milliseconds: (_offset * 1000).round());
@@ -1095,12 +1154,28 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     _partyReport(position: to);
   }
 
+  /// The bar goes to [to] at once; the engine gets it through [_seekBurst]: at once when nothing
+  /// is moving, and from a run of skips (taps, a held key) only where the run ended.
   void _seekTo(Duration to) {
     final end = _duration.value;
     if (end <= Duration.zero || _sources.isEmpty) return;
     final t = to < Duration.zero ? Duration.zero : (to > end ? end : to);
     _holdAt(t);
     _poke();
+    _seekBurst.request(t);
+  }
+
+  // A run of skips reaches the engine as one seek in flight, the newest target winning; and a
+  // picture a seek left stuck is brought back (see seek_burst.dart).
+  late final _seekBurst = SeekBurst(_engineSeek);
+  late final _frozen = FrozenPictureWatch(stuckNow: _pictureStuck, reseek: _engineSeek, reopen: (at) => unawaited(_reopenHere(at)));
+
+  /// One seek, handed to the engine.
+  void _engineSeek(Duration t) {
+    if (!mounted || _sources.isEmpty) return;
+    _frozen.sent(t);
+    // (the relay carries on no piece the player asked for before this: it has moved on)
+    StreamProxy.instance.seeked();
     if (_subPath != null || _embeddedSid != null) SubLog.line('SEEK to ${_secs(t)} (${_fragmented ? 'fMP4: may reopen' : 'plain seek'}) offset=$_offset');
     if (!_fragmented) {
       _player.seek(t);
@@ -1149,6 +1224,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     final id = _loadId;
     final seq = ++_openSeq;
     final proxy = StreamProxy.instance;
+    var counted = false;
     try {
       final frag = _fragmented;
       final tl = _timeline;
@@ -1156,7 +1232,8 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
       final url = tl ?? (frag ? await proxy.wrap(from, from: secs) : await proxy.wrap(from));
       if (!mounted || id != _loadId || seq != _openSeq || src != _sources[_source] || from != _playUrl) return;
       final play = _playing;
-      _reopening = true;
+      _reopens++;
+      counted = true;
       setState(() => _veil = true);
       SubLog.line('REOPEN at ${secs.toStringAsFixed(2)}s: playlist starts at ${start.toStringAsFixed(3)}s (was offset $_offset)${tl != null ? ' timeline' : ''}');
       _offset = start;
@@ -1168,7 +1245,38 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     } catch (_) {
       if (mounted) setState(() => _veil = false);
     } finally {
-      _reopening = false;
+      if (counted) _reopens--;
+    }
+  }
+
+  /// Whether, for a seek to [to], the picture looks stuck at this moment: playing, not loading,
+  /// the clock not gone on past the spot, and the video waiting in the buffer past it, so what is
+  /// missing is the decoder's output ([_frozen] counts these moments). (Media3 says it is loading
+  /// until its first frame there, so on Media3 its own watchdogs see to it: the frame watchdog and
+  /// the buffering-stall one, which opens it again where it is.)
+  bool _pictureStuck(Duration to) {
+    if (!mounted || !_started || _reopening || !_playing || _buffering || _sources.isEmpty) return false;
+    final at = _player.state.position + _offsetDur;
+    if (at > to + const Duration(milliseconds: 1500)) return false;
+    return _buffered.value >= to + const Duration(seconds: 2);
+  }
+
+  /// Opens what is playing again at [at], for a picture a seek left stuck that a second seek did
+  /// not bring back: a new decoder. (Media3: prepared again at that spot.) An fMP4 stream on mpv
+  /// is reopened as for a far seek.
+  Future<void> _reopenHere(Duration at) async {
+    final m = _lastOpened;
+    if (!mounted || _sources.isEmpty || m == null) return;
+    SubLog.line('the picture did not come back after a seek: opening it again at ${_secs(at)}');
+    if (_fragmented || _timeline != null) return _reopenAt(at);
+    _holdAt(at);
+    _reopens++;
+    try {
+      await _prepOpen();
+      await _open(m.copyWith(start: at));
+    } catch (_) {
+    } finally {
+      _reopens--;
     }
   }
 
@@ -1217,6 +1325,9 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
   /// (mpv was told in [_prepOpen]), and put it on.
   Future<void> _open(pz.Media m, {bool play = true}) async {
     _lastOpened = m;
+    // (Media3: whether there is a smaller quality to go to, should this picture be too big for
+    // the device's decoder: see _stepDown)
+    if (_media3) await _player.setProperty('vyse-lower-quality', _stepDownTarget() != null ? 'yes' : 'no');
     if (!_notMpv) return _player.open(m, play: play);
     final path = _subPath;
     await _player.open(m, play: play, externalSubtitles: path == null ? null : [_subFile(path)]);
@@ -1256,12 +1367,17 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     return file.path;
   }
 
-  Future<void> _pickQuality(int? i) async {
+  Future<void> _pickQuality(int? i, {String? note}) async {
     if (i == _variant || _sources.isEmpty) return;
     final src = _sources[_source];
     final at = _position.value;
-    _switch(i == null ? 'Picking quality' : 'Switching to ${_variants[i].label}', () => _variant = i);
-    _playUrl = i == null ? src.url : _variants[i].url;
+    _switch(note ?? (i == null ? 'Picking quality' : 'Switching to ${_variants[i].label}'), () => _variant = i,
+        hold: note == null ? const Duration(milliseconds: 2400) : const Duration(seconds: 5));
+    // (Auto on mpv: the highest quality, as mpv took from a whole master, but opened by itself:
+    // mpv is never given a master with several qualities, see _playSource)
+    _playUrl = i != null
+        ? _variants[i].url
+        : (src.hls && !_nativeHlsSeek && _variants.isNotEmpty ? StreamProxy.narrow(src.url, _highest.url) : src.url);
     if (!src.hls) {
       // another file of the same episode: open it where we are
       _holdAt(at);
@@ -1320,6 +1436,84 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
 
   /// A master playlist offers "Auto"; separate per-quality streams don't.
   bool get _hasAuto => _sources.isNotEmpty && _sources[_source].qualities.isEmpty && _variants.length > 1;
+
+  /// The highest quality: the first, unless this device's decoders may not take it.
+  StreamVariant get _highest => _variants.firstWhere((v) => !v.decoderDoubt, orElse: () => _variants.first);
+
+  /// Where mpv starts on a master that has no 1080p (it is never given the whole master): the
+  /// best at or below 1080p, else the smallest; a master that gives no sizes, its highest
+  /// bitrate (what mpv took from the whole master).
+  static int _mpvStart(List<StreamVariant> variants) {
+    int? best, smallest;
+    for (var i = 0; i < variants.length; i++) {
+      final l = variants[i].lines;
+      if (l <= 0) continue;
+      if (l <= 1080 && (best == null || l > variants[best].lines)) best = i;
+      if (smallest == null || l < variants[smallest].lines) smallest = i;
+    }
+    if (best != null) return best;
+    if (smallest != null) return smallest;
+    var top = 0;
+    for (var i = 1; i < variants.length; i++) {
+      if (variants[i].bandwidth > variants[top].bandwidth) top = i;
+    }
+    return top;
+  }
+
+  /// The quality to go to when the one playing is too big for this device's decoder: the best at
+  /// or below 1080p, else the next smaller one. [failedLines]: how tall the refused picture was,
+  /// when known (Auto). Null when there is nothing smaller, or the quality playing is no bigger
+  /// than 1080p.
+  int? _stepDownTarget({int? failedLines}) {
+    if (_variants.length < 2) return null;
+    final v = _variant;
+    final now = failedLines != null && failedLines > 0 ? failedLines : (v != null && v < _variants.length ? _variants[v].lines : 0);
+    // (Auto, or a size not said: anything up to 1080p is smaller than what was refused)
+    final top = now > 0 ? now : 100000;
+    if (top <= 1080) return null;
+    int? best, next;
+    for (var i = 0; i < _variants.length; i++) {
+      final l = _variants[i].lines;
+      if (l <= 0 || l >= top || i == v) continue;
+      if (l <= 1080 && (best == null || l > _variants[best].lines)) best = i;
+      if (next == null || l > _variants[next].lines) next = i;
+    }
+    return best ?? next;
+  }
+
+  /// Media3 said the picture is too big for this device's decoder (pz.PlayerError.videoTooBig):
+  /// the next smaller quality is opened at the same spot, with a line saying so, and the report
+  /// card keeps what the decoder said. False when there is nothing smaller to go to.
+  bool _stepDown(pz.PlayerError e) {
+    if (_sources.isEmpty || _source >= _sources.length) return false;
+    final m = RegExp(r'(\d+)×(\d+)').firstMatch(e.message);
+    final failed = m == null ? null : StreamVariant.linesOf(qualityLabel(int.parse(m[1]!), int.parse(m[2]!)));
+    final to = _stepDownTarget(failedLines: failed);
+    if (to == null) return false;
+    final v = _variant;
+    final from = v != null && v < _variants.length ? _variants[v].label : (m == null ? 'this quality' : qualityLabel(int.parse(m[1]!), int.parse(m[2]!)));
+    final label = _variants[to].label;
+    final src = _sources[_source];
+    _gaveUp = false;
+    SubLog.line('Media3: $from is too big for this device\'s decoder, stepping down to $label (${PlaybackReport.scrub(e.message)})');
+    unawaited(() async {
+      // what the decoder said of the picture it refused, before the smaller one replaces it
+      Map<String, dynamic> stats = const {};
+      try {
+        stats = await _player.getStats();
+      } catch (_) {}
+      if (!mounted || _sources.isEmpty || _sources[_source] != src) return;
+      final said = [
+        PlaybackReport.scrub(e.message),
+        if (stats['videoTrackSupport'] is String) stats['videoTrackSupport'] as String,
+        if (stats['videoDecoderLimit'] is String) stats['videoDecoderLimit'] as String,
+      ].join('\n');
+      _editReport((r) => r.withStepDown(from: from, to: label, why: said));
+      await _pickQuality(to, note: "This TV can't decode $from here · playing $label");
+      if (mounted && !_started && _sources.isNotEmpty && _sources[_source] == src) _watchStart(src, _openSeq);
+    }());
+    return true;
+  }
 
   /// Subtitle files are timed from the start of the film; mpv's clock starts at [_offset].
   /// mpv draws subtitles itself: full ASS/SSA styling via libass, and on Android's hardware
@@ -2930,7 +3124,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     try {
       if (!mounted || id != _loadId) return;
       setState(() {
-        _subtitleTracks = tracks;
+        _subtitleTracks = _withStreamSubs(tracks);
         _subsLoading = false;
       });
       // with Auto-enable subtitles on, the first track in the Settings language (none in it: off)
@@ -2945,12 +3139,52 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
         final pick = mine.where((t) => !t.translated).firstOrNull ?? mine.firstOrNull;
         if (pick != null) {
           _subsPicked = id;
-          _setSubtitleTrack(pick);
+          unawaited(_autoSubtitle(id, mine));
         } else if (_activeSubTrack == null && _subtitle != 'Off') {
           setState(() => _subtitle = 'Off'); // the CC button stops claiming captions are on
         }
       }
     } catch (_) {}
+  }
+
+  /// The automatic subtitle: the first file in your language, and when that one won't load, the
+  /// next in the same language (up to five), before saying it couldn't. Stops as soon as another
+  /// is picked (by you, or by a newer load). It used to try the first only, and one link that
+  /// failed left a film with no subtitles while others in your language were in the list (which
+  /// file comes first changes with which sites answered in time).
+  Future<void> _autoSubtitle(int id, List<sub.SubtitleTrack> mine) async {
+    final real = mine.where((t) => !t.translated).toList();
+    final order = real.isNotEmpty ? real : mine.take(1).toList();
+    sub.SubtitleTrack? first;
+    var tried = 0;
+    for (final t in order) {
+      if (tried >= 5) break;
+      if (_subFailed.contains(t.url)) continue;
+      tried++;
+      first ??= t;
+      final seq = _subSeq;
+      if (await _setSubtitleTrack(t, quiet: true)) return;
+      if (!mounted || id != _loadId || _subsChosen || _subSeq != seq + 1) return;
+      SubLog.line('  the automatic pick tries the next ${t.language} file');
+    }
+    if (first == null || !mounted || id != _loadId) return;
+    showToast(
+      context,
+      Text(
+        tried == 1 ? "Couldn't load ${first.language} subtitles from ${first.provider}. Try another." : "Couldn't load any of $tried ${first.language} subtitles. Try another.",
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+      ),
+      icon: Icons.error_outline_rounded,
+    );
+  }
+
+  /// [tracks] with the playing link's own subtitle files first (a Cinejoy server's captions, made
+  /// for that very stream), in place of any other link's.
+  List<sub.SubtitleTrack> _withStreamSubs(List<sub.SubtitleTrack> tracks) {
+    final own = _sources.isEmpty || _source >= _sources.length ? const <sub.SubtitleTrack>[] : _sources[_source].subtitles;
+    final rest = tracks.where((t) => !sub.fromStream(t));
+    if (own.isEmpty && rest.length == tracks.length) return tracks;
+    return [...own, ...rest];
   }
 
   /// The subtitle you had when you left this film or episode, to put back (WatchEntry.subtitle).
@@ -3643,6 +3877,20 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     unawaited(part == 'audio' ? _soundDropped(track) : _pictureDropped());
   }
 
+  /// Media3 is waiting on a server that said it is busy (HTTP 429, or 503 with a Retry-After; see
+  /// ServerBusyPolicy on Android): said on screen while it waits, kept for the report card, and
+  /// the start watch given the time it waits, so the link is not given up on meanwhile.
+  void _watchForBusyServer(pz.PlayerLog l) {
+    if (l.prefix != 'server-busy' || !mounted) return;
+    final line = l.text.trim();
+    final secs = int.tryParse(RegExp(r'in (\d+) s').firstMatch(line)?[1] ?? '') ?? 30;
+    SubLog.line('the server is busy: $line');
+    _editReport((r) => r.withServerBusy(line));
+    _switch('The server is busy · trying again in $secs s', () {}, hold: Duration(seconds: secs < 3 ? 3 : (secs > 65 ? 65 : secs)));
+    final w = _watched;
+    if (w != null && !_started) _watchStart(w.$1, w.$2, extra: Duration(seconds: secs + 5));
+  }
+
   /// No sound. When it was being sent on untouched (Passthrough) and this device would not open
   /// its output for it, it is decoded here instead from now on, and the track put back on; a
   /// track nothing here can decode says so.
@@ -3702,6 +3950,8 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
   /// The player's errors. Every one goes on the report card. One that ended the video (it would
   /// not open, nothing here decodes it, the link died) is also said on screen: [_playerFailed].
   void _onPlayerError(pz.PlayerError e) {
+    // (a picture too big for the decoder, with a smaller quality to go to: that one plays instead)
+    if (e.cause == pz.PlayerError.videoTooBig && _stepDown(e)) return;
     final relay = RelayLog.instance;
     _editReport((r) => relay.used ? r.withFailure(e.message).withRelay(relay.line) : r.withFailure(e.message));
     final ended = _gaveUp ||
@@ -3727,7 +3977,9 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     final seq = _openSeq, id = _loadId;
     final src = _sources.isEmpty || _source >= _sources.length ? null : _sources[_source];
     SubLog.line('the player gave the video up: ${PlaybackReport.scrub(e.message)}');
-    if (!_started && src != null && await _moveOn(src, seq, id)) return;
+    // (a server that kept saying it is busy refuses its other links too: 111477's limit is per
+    // client, so the next source is asked instead)
+    if (!_started && src != null && await _moveOn(src, seq, id, busy: e.cause == pz.PlayerError.serverHttp429)) return;
     if (!mounted || seq != _openSeq || id != _loadId) return;
     final w = PlaybackFailure.words(
       e.message,
@@ -3751,12 +4003,12 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
   /// Carries the search on past a link that was picked for you and will not play: an addon's
   /// next best, or the next film source that answers. False when the link was your own pick or
   /// there is nothing to move on to.
-  Future<bool> _moveOn(StreamSource src, int seq, int id) async {
+  Future<bool> _moveOn(StreamSource src, int seq, int id, {bool busy = false}) async {
     if (!mounted || _userPicked || seq != _openSeq || id != _loadId) return false;
     if (_pick != null) return _nextBest(id);
     final session = _session, l = _playingLink;
     if (session == null || l == null || l.stream != src) return false;
-    session.giveUp(l);
+    session.giveUp(l, wholeSource: busy);
     setState(() {
       _error = null;
       _failure = null;
@@ -3781,14 +4033,14 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
 
   /// A link that was picked for you and never gets going shouldn't leave you on the spinner:
   /// after a while, carry on the search from there, one at a time, to the next that plays.
-  void _watchStart(StreamSource src, int seq) {
+  void _watchStart(StreamSource src, int seq, {Duration extra = Duration.zero}) {
     _startTimer?.cancel();
     _watched = null;
     if (_userPicked) return;
     _watched = (src, seq);
     // (a disc's clip from the Usenet engine, .ts or .m2ts, reads a lot before it starts: longer)
     final clip = UsenetEngine.instance.isEngineUrl(src.url) && RegExp(r'\.(m2ts|mts|ts)$', caseSensitive: false).hasMatch(Uri.tryParse(src.url)?.path ?? '');
-    _startTimer = Timer(Duration(seconds: clip ? 90 : 25), () async {
+    _startTimer = Timer(Duration(seconds: clip ? 90 : 25) + extra, () async {
       final session = _session, l = _playingLink, id = _loadId;
       // the best source was a dead link (a torrent is still finding peers, so it's left be)
       if (mounted && _pick != null && _torrent == null && seq == _openSeq && _player.state.duration == Duration.zero && _nextBest(id)) return;
@@ -3943,6 +4195,9 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     });
     _beginReport(src);
     final resume = at != null && at > const Duration(seconds: 5) ? at : null;
+    // (a run of skips on the video before is over)
+    _seekBurst.cancel();
+    _frozen.stop();
     if (resume != null) _holdAt(resume);
     _reopenTimer?.cancel();
     final seq = ++_openSeq;
@@ -3956,6 +4211,8 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
       _variants = const [];
       _videoW = _videoH = 0;
       _displayTried = false;
+      // (the link's own subtitle files, in place of another link's, once the list is there)
+      if (!_subsLoading) _subtitleTracks = _withStreamSubs(_subtitleTracks);
     });
     if (!src.hls) {
       // plain video files (addon links, some anime servers) and DASH: mpv fetches them itself,
@@ -3978,19 +4235,28 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     final proxy = StreamProxy.instance;
     // Read the server's qualities first so playback starts on the right one: 1080p when it's
     // there. (mpv can't switch quality on its own, so "Auto" would always take the 4K stream.)
-    final variants = src.qualities.isNotEmpty
+    final listed = src.qualities.isNotEmpty
         ? [for (final q in src.qualities) StreamVariant(url: q.url, name: q.label)]
         : await proxy.variants(src.url).catchError((Object _) => const <StreamVariant>[]);
+    if (!mounted || _playUrl != src.url) return;
+    // (a quality bigger than 1080p that this device's decoders don't take is left out)
+    final variants = await DecodeCheck.playable(listed);
     if (!mounted || _playUrl != src.url) return;
     final hd = variants.indexWhere((v) => v.label == '1080p');
     // (a film source's link starts on the size its source picked: CNO's is its 4K)
     final own = src.playsUrlFirst ? variants.indexWhere((v) => v.url == src.url) : -1;
-    final pick = own >= 0 ? own : (hd >= 0 ? hd : (src.qualities.isNotEmpty ? 0 : null));
+    var pick = own >= 0 ? own : (hd >= 0 ? hd : (src.qualities.isNotEmpty ? 0 : null));
+    // mpv is never handed a master with several qualities: FFmpeg opens and probes every one of
+    // them and their sound and subtitles, one after another, before it plays a frame (a 4K
+    // master took longer than the start watch). It plays one, picked here, from a master narrowed
+    // to it. (Media3 and a TV's player take the whole master and choose themselves.)
+    final mpvPicked = pick == null && variants.isNotEmpty && !_nativeHlsSeek;
+    if (mpvPicked) pick = _mpvStart(variants);
     setState(() {
       _variants = variants;
       _variant = pick;
     });
-    final url0 = pick == null ? src.url : variants[pick].url;
+    final url0 = pick == null ? src.url : (mpvPicked ? StreamProxy.narrow(src.url, variants[pick].url) : variants[pick].url);
     _playUrl = url0;
     final frag = !_nativeHlsSeek && await proxy.fragmentedStart(url0, 0).then((s) => s != null, onError: (Object _) => false);
     final tl = frag ? await proxy.timeline(url0).catchError((Object _) => null) : null;
@@ -4006,14 +4272,14 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
       final secs = resume.inMilliseconds / 1000;
       final start = await proxy.fragmentedStart(url0, secs) ?? 0;
       final url = await proxy.wrap(url0, from: secs);
-      _reopening = true;
+      _reopens++;
       setState(() => _veil = true);
       _offset = start;
-      await _prepOpen();
       try {
+        await _prepOpen();
         await _open(pz.Media(url, start: Duration(milliseconds: ((secs - start) * 1000).round())));
       } finally {
-        _reopening = false;
+        _reopens--;
       }
     } else {
       final url = await proxy.wrap(url0);
@@ -4284,10 +4550,12 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
 
   void _swipeStart(DragStartDetails d, double width) {
     _dragBrightness = d.localPosition.dx < width / 2;
+    _swipeLevel = _volume;
     _showHud();
   }
 
-  /// A swipe across 70% of the screen's height covers the whole range.
+  /// A swipe across 70% of the screen's height covers the whole range (the volume's: 0 to 130%,
+  /// the boost included, where the player has one).
   void _swipeUpdate(DragUpdateDetails d, double height) {
     final step = -d.delta.dy / (height * .7);
     if (_dragBrightness) {
@@ -4296,7 +4564,9 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
       _brightnessChanged = true;
       ScreenBrightness.instance.setApplicationScreenBrightness(b).catchError((Object _) {});
     } else {
-      _volume = (_volume + step * 100).clamp(0.0, 100.0);
+      final top = volumeTopOf(_player);
+      _swipeLevel = (_swipeLevel + step * top).clamp(0.0, top);
+      _volume = snapToFullVolume(_swipeLevel, top);
       _player.setVolume(_volume);
     }
     _showHud();
@@ -4313,7 +4583,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     _hudTimer?.cancel();
     setState(() {
       _hud = _dragBrightness ? 'brightness' : 'volume';
-      _hudValue = _dragBrightness ? (_brightness ?? .5) : _volume / 100;
+      _hudValue = _dragBrightness ? (_brightness ?? .5) : _volume;
     });
   }
 
@@ -4608,7 +4878,38 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     );
   }
 
+  /// Your Discord status, on a computer: what's on, which episode, where, and whether it's
+  /// paused (data/discord). Told on play and pause, a landed seek, and with every save.
+  void _discord() {
+    if (!DiscordStatus.here || !mounted || !_started) return;
+    final m = widget.media, ep = _ep, server = widget.server != null;
+    // (your own server's pictures and pages are its own: only TMDB's are shown for them)
+    final tmdbPoster = !(m.posterPath ?? 'http').startsWith('http');
+    DiscordStatus.video.show(
+      this,
+      NowWatching(
+        title: m.title,
+        year: m.year,
+        image: server && !tmdbPoster ? null : discordImage(m.poster('w500')),
+        link: server || !m.tmdbKnown && !m.anime ? null : m.tmdbUrl,
+        show: m.isTv && ep != null,
+        anime: m.anime || widget.anime != null,
+        // AniList's 18+ mark; an anime played without its details only when adult titles were never allowed
+        adult: widget.anime?.anime.isAdult ?? (m.anime && AppSettings.animeAdult.value),
+        season: ep?.season,
+        episode: ep?.number,
+        episodeName: ep?.name,
+        position: _position.value,
+        duration: _duration.value,
+        paused: !_playing,
+        watchParty: widget.party,
+        at: DateTime.now(),
+      ),
+    );
+  }
+
   void _saveProgress() {
+    _discord();
     if (!_started || _sources.isEmpty) return;
     final d = _duration.value;
     if (d <= Duration.zero) return;
@@ -5076,6 +5377,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
                               paused: !_playing,
                               seekSeconds: AppSettings.seekSeconds.value,
                               volume: _volume,
+                              maxVolume: volumeTopOf(_player), // (130: the boost, where mpv plays)
                               showVolume: playersHaveVolume, // (a TV: the remote sets it)
                               subtitlesOn: _subtitle != 'Off',
                               fullscreen: _fullscreen,
@@ -5298,7 +5600,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
                 if (_hud != null)
                   Align(
                     alignment: const Alignment(0, -.55),
-                    child: IgnorePointer(child: _SwipeHud(brightness: _hud == 'brightness', value: _hudValue)),
+                    child: IgnorePointer(child: _SwipeHud(brightness: _hud == 'brightness', value: _hudValue, maxVolume: volumeTopOf(_player))),
                   ),
                 // "Choose another source": the same sources list, over the video that keeps playing
                 if (_sourcesOverlay)
@@ -5444,7 +5746,8 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
               label: _variants[i].label,
               detail: [
                 if (_variants[i].width > 0) '${_variants[i].width}×${_variants[i].height}',
-                if (_variants[i].bandwidth > 0) '${(_variants[i].bandwidth / 1e6).toStringAsFixed(1)} Mbps',
+                if (_variants[i].bandwidth > 0 && _variants[i].width > 0) '${(_variants[i].bandwidth / 1e6).toStringAsFixed(1)} Mbps',
+                if (_variants[i].decoderDoubt) "this TV's decoder may not play it",
               ].join(' · '),
               selected: _variant == i,
               onTap: () => _pickQuality(i),
@@ -5676,7 +5979,7 @@ class _Backdrop extends StatelessWidget {
           fadeInDuration: const Duration(milliseconds: 500),
           placeholder: (_, _) => media.backdrop() == null
               ? const ColoredBox(color: Colors.black)
-              : Image(image: CachedNetworkImageProvider(media.backdrop()!), fit: BoxFit.cover),
+              : Image(image: ResizeImage(CachedNetworkImageProvider(media.backdrop()!), width: screenDecodeWidth(context)), fit: BoxFit.cover),
           errorWidget: (_, _, _) => const ColoredBox(color: Colors.black),
         ),
       ColoredBox(color: Colors.black.withValues(alpha: .55)),
@@ -5988,40 +6291,47 @@ class _UnlockButton extends StatelessWidget {
   );
 }
 
-/// The level while a swipe changes volume or brightness.
+/// The level while a swipe changes volume or brightness. The volume's bar runs to [maxVolume],
+/// marked at 100%; above it (the boost) the bar's end and the number wear the accent.
 class _SwipeHud extends StatelessWidget {
-  const _SwipeHud({required this.brightness, required this.value});
+  const _SwipeHud({required this.brightness, required this.value, this.maxVolume = fullVolume});
   final bool brightness;
+
+  /// Brightness: 0 to 1. Volume: 0 to [maxVolume], in percent.
   final double value;
+  final double maxVolume;
 
   @override
   Widget build(BuildContext context) {
+    final percent = brightness ? value * 100 : value;
+    final boosted = !brightness && volumeBoosted(percent);
     final icon = brightness
         ? (value < .35 ? Icons.brightness_low_rounded : (value < .7 ? Icons.brightness_medium_rounded : Icons.brightness_high_rounded))
-        : (value == 0 ? Icons.volume_off_rounded : (value < .5 ? Icons.volume_down_rounded : Icons.volume_up_rounded));
+        : (value == 0 ? Icons.volume_off_rounded : (value < 50 ? Icons.volume_down_rounded : Icons.volume_up_rounded));
+    final boost = !brightness && maxVolume > fullVolume;
     return Container(
       width: 200,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       decoration: BoxDecoration(color: Colors.black.withValues(alpha: .62), borderRadius: BorderRadius.circular(24)),
       child: Row(children: [
-        Icon(icon, size: 20),
+        Icon(icon, size: 20, color: boosted ? VyseColors.accent : null),
         const SizedBox(width: 12),
         Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(2),
-            child: LinearProgressIndicator(
-              value: value,
-              minHeight: 4,
-              color: Colors.white,
-              backgroundColor: Colors.white.withValues(alpha: .22),
-            ),
+          child: LevelBar(
+            value: brightness ? value : value / maxVolume,
+            mark: boost ? fullVolume / maxVolume : null,
           ),
         ),
         const SizedBox(width: 12),
         // as wide as "100%" at any text size, so the number never drops to a second line
         Stack(alignment: Alignment.centerRight, children: [
           const Opacity(opacity: 0, child: Text('100%', softWrap: false, style: _number)),
-          Text('${(value * 100).round()}%', softWrap: false, style: _number),
+          Text(
+            '${percent.round()}%',
+            softWrap: false,
+            semanticsLabel: brightness ? 'Brightness ${percent.round()}%' : 'Volume ${percent.round()}%',
+            style: boosted ? _number.copyWith(color: VyseColors.accent) : _number,
+          ),
         ]),
       ]),
     );

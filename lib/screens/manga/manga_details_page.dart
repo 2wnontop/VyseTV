@@ -197,7 +197,8 @@ class _MangaDetailsPageState extends State<MangaDetailsPage> {
           builder: (context, prog) {
             final order = readingOrder(chaps.data ?? const []);
             final p = prog.data;
-            final resume = p != null && p.chapterIndex < order.length;
+            final at = p?.indexIn(order) ?? 0;
+            final resume = p != null && at >= 0 && at < order.length;
             return Wrap(spacing: 10, runSpacing: 10, children: [
               PillButton(
                 primary: true,
@@ -205,9 +206,9 @@ class _MangaDetailsPageState extends State<MangaDetailsPage> {
                 label: order.isEmpty
                     ? (chaps.connectionState == ConnectionState.waiting ? 'Loading…' : 'No chapters')
                     : resume
-                        ? 'Continue ${order[p.chapterIndex].label}${p.page > 0 ? ' · p. ${p.page + 1}' : ''}'
+                        ? 'Continue ${order[at].label}${p.page > 0 ? ' · p. ${p.page + 1}' : ''}'
                         : 'Start reading',
-                onTap: order.isEmpty ? () {} : () => resume ? _read(order, p.chapterIndex, page: p.page) : _read(order, 0),
+                onTap: order.isEmpty ? () {} : () => resume ? _read(order, at, page: p.page) : _read(order, 0),
               ),
               ValueListenableBuilder<List<Manga>>(
                 valueListenable: MangaFavorites.items,
@@ -259,7 +260,7 @@ class _MangaDetailsPageState extends State<MangaDetailsPage> {
           return FutureBuilder<MangaProgress?>(
             future: _progress,
             builder: (context, prog) {
-              final current = prog.data?.chapterIndex;
+              final current = prog.data?.indexIn(order);
               int indexAt(int i) => _newestFirst ? order.length - 1 - i : i;
               return SliverMainAxisGroup(slivers: [
                 SliverToBoxAdapter(child: ShelfHeader(title: '${order.length} chapters')),

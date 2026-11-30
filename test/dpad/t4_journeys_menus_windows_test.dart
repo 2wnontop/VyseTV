@@ -47,6 +47,13 @@ String _seed(WidgetTester t) => t.widget<Text>(find.descendant(of: _button, matc
 Future<double> _clickOpen(WidgetTester t) async {
   await t.pumpWidget(const SizedBox());
   await Bed.pumpShell(t);
+  // (Home builds its rows as they come near the screen: scroll down to the "If you like" row)
+  final home = _home(t);
+  while (find.descendant(of: find.byType(HomePage), matching: find.byType(MenuAnchor)).evaluate().isEmpty && home.pixels < home.maxScrollExtent) {
+    final next = home.pixels + home.viewportDimension * .8;
+    home.jumpTo(next < home.maxScrollExtent ? next : home.maxScrollExtent);
+    await Bed.settle(t, rounds: 2);
+  }
   await t.ensureVisible(_button);
   await Bed.settle(t, rounds: 2);
   final page = _home(t).pixels;

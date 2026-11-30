@@ -130,6 +130,17 @@ class PlaybackReport {
   /// didn't start it ([why]).
   PlaybackReport withTvBasicPlayer(String why) => _with({'tvBasic': scrub(why)});
 
+  /// Media3 found the picture too big for this device's decoder and the player went to a smaller
+  /// quality of the same video: [from] and [to] by name ('4K', '1080p'), [why] what the decoder
+  /// said of the picture it refused (Media3's verdict on each track, the decoders' limits).
+  PlaybackReport withStepDown({required String from, required String to, String why = ''}) => _with({
+    'stepDown': {'from': from, 'to': to, 'why': scrub(why)},
+  });
+
+  /// The server said it was busy (HTTP 429, or 503 with a Retry-After) and Media3 waited as it
+  /// asked: the player's line for the latest wait.
+  PlaybackReport withServerBusy(String line) => _with({'busy': scrub(line)});
+
   /// The player closed, [afterMs] after the open.
   PlaybackReport closed(int afterMs) => _with({'closedAfterMs': afterMs});
 
@@ -217,6 +228,7 @@ class PlaybackReport {
   static String _handOverWords(String kind) => switch (kind) {
     'audio' => 'could not play the sound',
     'video' => 'could not play the picture',
+    'video-too-big' => "found the picture too big for this TV's decoder",
     'stream' => 'lost the stream',
     'format' => 'could not read the file',
     'stuck' => 'got stuck',
@@ -309,6 +321,15 @@ class PlaybackReport {
           0 => "Media3's own four tries, about 40 s",
           final ms => 'Asked again for ${(ms / 1000).round()} s, as mpv is',
         }),
+        // (Media3's verdict on each video track, and what the decoders say of the one playing:
+        // why a 4K picture did or did not play, in the TV's own words)
+        ('Video tracks', _str(exo['videoTrackSupport']) ?? ''),
+        ('Video decoders', _str(exo['videoDecoderLimit']) ?? ''),
+        ('Fetched with', switch (_str(exo['httpStack'])) {
+          'Cronet' => 'Cronet (HTTP/2, QUIC)',
+          final String s => s,
+          null => '',
+        }),
       ])),
       (title: 'Outcome', facts: _facts([
         ('HDR format', _hdr(exo, mpv)),
@@ -323,6 +344,14 @@ class PlaybackReport {
           _ => '',
         }),
         ('What Media3 said', _str(_m('handOver')['detail']) ?? _str(_m('handOver')['reason']) ?? ''),
+        ('Stepped down', switch (_m('stepDown')) {
+          {'from': final String from, 'to': final String to} => [
+              "$from to $to: this TV's decoder would not play $from",
+              ?_str(_m('stepDown')['why']),
+            ].join('\n'),
+          _ => '',
+        }),
+        ('Server busy', _s('busy').isNotEmpty ? _s('busy') : (_str(exo['serverBusy']) ?? '')),
         ('Relay on this device', _s('relay')),
       ])),
     ];

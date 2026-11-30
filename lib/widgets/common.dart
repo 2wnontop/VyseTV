@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../core/baked_gradient.dart';
 import '../core/platform/tizen_tv.dart';
 import '../core/theme.dart';
 import '../core/lean.dart';
@@ -389,14 +390,13 @@ class Scrim extends StatelessWidget {
       alignment: _from,
       widthFactor: across ? reach : null,
       heightFactor: across ? null : reach,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: _from,
-            end: _to,
-            colors: [for (final a in alphas) color.withValues(alpha: a)],
-            stops: [for (final s in stops) s / reach],
-          ),
+      // (on a TV from a strip of itself made once, not a gradient shader every frame)
+      child: GradientBox(
+        gradient: LinearGradient(
+          begin: _from,
+          end: _to,
+          colors: [for (final a in alphas) color.withValues(alpha: a)],
+          stops: [for (final s in stops) s / reach],
         ),
       ),
     );

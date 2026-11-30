@@ -40,11 +40,10 @@ class Debrid {
   static final keyed = ValueNotifier<Set<DebridProvider>>(const {});
 
   static Future<void> initialize() async {
-    final have = <DebridProvider>{};
-    for (final p in DebridProvider.values) {
-      if (await _hasKey(p)) have.add(p);
-    }
-    keyed.value = have;
+    // (the five keychain reads asked at once, not each after the last came back: the app's
+    // first frame waits for this)
+    final have = await Future.wait([for (final p in DebridProvider.values) _hasKey(p).then((yes) => yes ? p : null)]);
+    keyed.value = {for (final p in have) ?p};
   }
 
   static DebridProvider? get provider => DebridProvider.byId(AppSettings.debridProvider.value);

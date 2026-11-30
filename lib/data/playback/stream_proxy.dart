@@ -202,6 +202,11 @@ class StreamProxy {
   }
 
   /// The renditions a master playlist offers, best first. Empty for a single-quality stream.
+  ///
+  /// Each keeps what the master says of it: its size, bitrate, CODECS and frame rate (so the
+  /// player can ask this device's decoders about it before playing it). One quality per size;
+  /// qualities that give no size are each kept, told apart by their bitrate (they used to be
+  /// folded into one "Auto", which left mpv the whole master to read, every variant of it).
   Future<List<StreamVariant>> variants(String url) async {
     final text = await _text(url);
     if (!text.contains('#EXT-X-STREAM-INF')) return const [];
@@ -210,7 +215,7 @@ class StreamProxy {
     // quality plays as the master narrowed to it
     final splitAudio = RegExp(r'#EXT-X-MEDIA:[^\n]*TYPE=AUDIO[^\n]*URI=').hasMatch(text);
     final out = <StreamVariant>[];
-    final seen = <int>{};
+    final seen = <String>{};
     String? inf;
     for (final raw in const LineSplitter().convert(text)) {
       final line = raw.trim();
@@ -221,7 +226,17 @@ class StreamProxy {
         final bw = int.tryParse(RegExp(r'[^-]BANDWIDTH=(\d+)').firstMatch(inf)?.group(1) ?? '') ?? 0;
         final w = int.tryParse(res?.group(1) ?? '') ?? 0, h = int.tryParse(res?.group(2) ?? '') ?? 0;
         final v = base.resolve(line).toString();
-        if (seen.add(w * 100000 + h)) out.add(StreamVariant(url: splitAudio ? _narrowed(url, v) : v, width: w, height: h, bandwidth: bw));
+        final key = w > 0 || h > 0 ? '${w}x$h' : (bw > 0 ? 'bw$bw' : v);
+        if (seen.add(key)) {
+          out.add(StreamVariant(
+            url: splitAudio ? _narrowed(url, v) : v,
+            width: w,
+            height: h,
+            bandwidth: bw,
+            codecs: _attr(inf, 'CODECS'),
+            frameRate: double.tryParse(_attr(inf, 'FRAME-RATE') ?? '') ?? 0,
+          ));
+        }
         inf = null;
       }
     }
@@ -299,6 +314,11 @@ class StreamProxy {
     final master = text.contains('#EXT-X-STREAM-INF');
     if (!master && from != null && text.contains('#EXT-X-MAP')) text = _trim(text, from).text;
     final only = master ? _onlyOf(target) : null;
+    // a master narrowed to one quality keeps only the sound and subtitle renditions that quality
+    // names (its AUDIO and SUBTITLES groups), and no I-frame playlists: mpv's HLS reader opens and
+    // probes every playlist a master lists, one after another, and one that fails to open fails
+    // the whole stream (FFmpeg's hls.c). A quality that names no group keeps them all, as before.
+    final groups = only == null ? null : _groupsOf(text, base, only);
 
     var streamInf = false;
     String? inf; // a narrowed master holds each quality's line until it knows which it is
@@ -313,6 +333,12 @@ class StreamProxy {
             inf = line;
             continue;
           }
+        }
+        if (groups != null && line.startsWith('#EXT-X-I-FRAME-STREAM-INF')) continue;
+        if (groups != null && line.startsWith('#EXT-X-MEDIA:')) {
+          final type = _attr(line, 'TYPE'), group = _attr(line, 'GROUP-ID');
+          if (type == 'AUDIO' && groups.audio != null && group != groups.audio) continue;
+          if (type == 'SUBTITLES' && groups.subtitles != null && group != groups.subtitles) continue;
         }
         if (line.startsWith('#EXT-X-MEDIA:') || line.startsWith('#EXT-X-I-FRAME-STREAM-INF')) {
           final sub = _attr(line, 'TYPE') == 'SUBTITLES';
@@ -350,7 +376,42 @@ class StreamProxy {
     await req.response.close();
   }
 
+  /// The AUDIO and SUBTITLES groups the quality [only] of a master ([text], at [base]) names.
+  static ({String? audio, String? subtitles}) _groupsOf(String text, Uri base, String only) {
+    String? inf;
+    for (final raw in const LineSplitter().convert(text)) {
+      final line = raw.trim();
+      if (line.startsWith('#EXT-X-STREAM-INF')) {
+        inf = line;
+      } else if (inf != null && line.isNotEmpty && !line.startsWith('#')) {
+        if (base.resolve(line).toString() == only) return (audio: _attr(inf, 'AUDIO'), subtitles: _attr(inf, 'SUBTITLES'));
+        inf = null;
+      }
+    }
+    return (audio: null, subtitles: null);
+  }
+
+  /// How long a piece's transfer may send nothing before it is asked again from the byte it got
+  /// to (about Media3's own read timeout). Tests shorten it.
+  static Duration stallAfter = const Duration(seconds: 8);
+
+  /// How many times one piece is asked again after its transfer broke off.
+  static const resumeTries = 3;
+
+  int _seeks = 0;
+
+  /// The player seeked. A piece asked for before this whose transfer then breaks off is not
+  /// asked for again: the player has moved on from it (Media3 and mpv drop the piece they were
+  /// reading when they seek out of what they hold), and nothing tells the relay so until it next
+  /// writes to it, which a stalled host never lets it do. Carrying such pieces on held one of a
+  /// host's connections each for up to three asks (half a minute or more apiece), and a run of
+  /// skips on a stalling host used them all up, so the piece the player wanted next waited behind
+  /// pieces nobody wanted. A piece the player still reads and that comes up short is asked for
+  /// again by the player itself (Media3 carries on from the byte it reached).
+  void seeked() => _seeks++;
+
   Future<void> _segment(HttpRequest req, String target, {String ending = ''}) async {
+    final seeks = _seeks;
     final range = req.headers.value(HttpHeaders.rangeHeader);
     final hidden = _hidden[target];
     // a part of a piece hidden in a picture: the same part of the video inside it
@@ -383,6 +444,9 @@ class StreamProxy {
       inside = hiddenVideo(bytes);
       if (inside != null || bytes.length >= 65536) break;
     }
+    // where this answer's bytes sit in the piece, so a transfer that breaks off can be carried on
+    // with a range (not for a compressed answer, nor one whose length is not said)
+    final span = zipped || up.statusCode >= 300 ? null : _span(up);
     final res = req.response;
     if (inside != null) {
       final total = zipped ? -1 : up.contentLength;
@@ -398,7 +462,7 @@ class StreamProxy {
         ..headers.contentType = ContentType('video', 'mp2t');
       if (length != null) res.headers.contentLength = length;
       res.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
-      if (req.method != 'HEAD') await res.addStream(_window(head.toBytes(), body, inside.start, length));
+      if (req.method != 'HEAD') await res.addStream(_window(_resumable(target, body, head.toBytes(), span, seeks: seeks), inside.start, length));
       await body.cancel();
       return res.close();
     }
@@ -407,18 +471,111 @@ class StreamProxy {
     if (up.contentLength >= 0 && !zipped) res.headers.contentLength = up.contentLength;
     final cr = up.headers.value(HttpHeaders.contentRangeHeader);
     if (cr != null) res.headers.set(HttpHeaders.contentRangeHeader, cr);
+    // (a busy host's "wait this long" goes on to the player, which waits it out: Media3's
+    // ServerBusyPolicy on Android)
+    final wait = up.headers.value(HttpHeaders.retryAfterHeader);
+    if (up.statusCode >= 400 && wait != null) res.headers.set(HttpHeaders.retryAfterHeader, wait);
     res.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
     if (req.method == 'HEAD') {
       await body.cancel();
     } else {
-      await res.addStream(() async* {
-        if (head.isNotEmpty) yield head.takeBytes();
-        while (await body.moveNext()) {
-          yield body.current;
-        }
-      }());
+      await res.addStream(_resumable(target, body, head.takeBytes(), span, seeks: seeks));
     }
     await res.close();
+  }
+
+  /// Where an answer's body sits in the file it is part of, first and last byte: from its
+  /// Content-Range (206), or all of it (200 with a length). Null when that is not said.
+  static ({int start, int end})? _span(HttpClientResponse up) {
+    if (up.statusCode == HttpStatus.partialContent) {
+      final m = RegExp(r'^bytes (\d+)-(\d+)/').firstMatch(up.headers.value(HttpHeaders.contentRangeHeader)?.trim() ?? '');
+      if (m == null) return null;
+      return (start: int.parse(m[1]!), end: int.parse(m[2]!));
+    }
+    if (up.statusCode == HttpStatus.ok && up.contentLength > 0) return (start: 0, end: up.contentLength - 1);
+    return null;
+  }
+
+  /// A piece's bytes for the player: [head] (what was read to look at it), then the rest of
+  /// [first]. When the piece's place is known ([span]) and its transfer breaks off (it ends short,
+  /// fails, or sends nothing for [stallAfter]), the rest is asked for again with a range from the
+  /// byte it got to, up to [resumeTries] times, and carried on in the same answer.
+  ///
+  /// FFmpeg drops the rest of a piece whose transfer ends early and goes on to the next (its
+  /// hls.c), so mpv lost up to a whole piece of picture and sound each time a CDN cut one off,
+  /// most of all at 4K, where a piece is 10 MB or more; Media3 carries a broken piece on itself.
+  /// Without a known place nothing changes: the answer ends where the transfer did. Nor when the
+  /// player has seeked since the piece was asked for ([seeks], see [seeked]).
+  Stream<List<int>> _resumable(String target, StreamIterator<List<int>> first, Uint8List head, ({int start, int end})? span, {int? seeks}) async* {
+    var it = first;
+    var sent = 0;
+    var tries = 0;
+    final want = span == null ? null : span.end - span.start + 1;
+    try {
+      if (head.isNotEmpty) {
+        sent += head.length;
+        yield head;
+      }
+      while (true) {
+        Object? broke;
+        while (true) {
+          bool more;
+          try {
+            more = span == null ? await it.moveNext() : await it.moveNext().timeout(stallAfter);
+          } on TimeoutException {
+            broke = 'sent nothing for ${stallAfter.inSeconds} s';
+            break;
+          } catch (e) {
+            if (span == null) rethrow;
+            broke = e is HttpException ? e.message : e.runtimeType;
+            break;
+          }
+          if (!more) break;
+          var c = it.current;
+          // (never more than the piece holds)
+          if (want != null && sent + c.length > want) c = c.sublist(0, want - sent);
+          sent += c.length;
+          if (c.isNotEmpty) yield c;
+          if (want != null && sent >= want) return;
+        }
+        if (span == null || want == null || sent >= want) return;
+        await it.cancel();
+        final host = Uri.tryParse(target)?.host ?? '';
+        if (seeks != null && seeks != _seeks) {
+          RelayLog.instance.dropped++;
+          return;
+        }
+        StreamIterator<List<int>>? next;
+        while (next == null && tries < resumeTries && (seeks == null || seeks == _seeks)) {
+          tries++;
+          next = await _rest(target, span.start + sent, span.end);
+        }
+        if (next == null) {
+          RelayLog.instance.trouble('piece', 'broke off at $sent of $want bytes${broke == null ? '' : ' ($broke)'}', host: host);
+          return;
+        }
+        RelayLog.instance.resumed++;
+        it = next;
+      }
+    } finally {
+      await it.cancel();
+    }
+  }
+
+  /// The bytes [from] to [to] of [target], when its host answers with exactly those.
+  Future<StreamIterator<List<int>>?> _rest(String target, int from, int to) async {
+    try {
+      final r = await _get(target, range: 'bytes=$from-$to');
+      final cr = r.headers.value(HttpHeaders.contentRangeHeader)?.trim() ?? '';
+      if (r.statusCode != HttpStatus.partialContent || !cr.startsWith('bytes $from-') || _gzipped(r)) {
+        // (a whole file sent instead of the part is not read: its connection is dropped)
+        await r.listen(null).cancel();
+        return null;
+      }
+      return StreamIterator<List<int>>(r);
+    } catch (_) {
+      return null;
+    }
   }
 
   final _hidden = <String, ({int start, int length})>{}; // pieces hidden in a picture: where their video sits
@@ -451,17 +608,10 @@ class StreamProxy {
   static bool _png(List<int> b) =>
       b.length >= 8 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47 && b[4] == 0x0D && b[5] == 0x0A && b[6] == 0x1A && b[7] == 0x0A;
 
-  /// [length] bytes from [start] of what [head] and then [rest] carry.
-  static Stream<List<int>> _window(Uint8List head, StreamIterator<List<int>> rest, int start, int? length) async* {
+  /// [length] bytes from [start] of what [all] carries.
+  static Stream<List<int>> _window(Stream<List<int>> all, int start, int? length) async* {
     var skip = start, left = length ?? -1;
-    Stream<List<int>> all() async* {
-      yield head;
-      while (await rest.moveNext()) {
-        yield rest.current;
-      }
-    }
-
-    await for (var c in all()) {
+    await for (var c in all) {
       if (skip >= c.length) {
         skip -= c.length;
         continue;
@@ -485,6 +635,7 @@ class StreamProxy {
 
   /// The part [range] asks for of the video hidden in a piece, fetched as that part of the piece.
   Future<void> _hiddenPart(HttpRequest req, String target, String range, ({int start, int length}) inside) async {
+    final seeks = _seeks;
     final res = req.response;
     final m = RegExp(r'^bytes=(\d*)-(\d*)$').firstMatch(range.trim());
     final a = int.tryParse(m?[1] ?? ''), b = int.tryParse(m?[2] ?? '');
@@ -512,7 +663,8 @@ class StreamProxy {
     if (req.method == 'HEAD') {
       await up.drain<void>();
     } else {
-      await res.addStream(up);
+      final first = inside.start + from;
+      await res.addStream(_resumable(target, StreamIterator<List<int>>(up), Uint8List(0), _span(up) ?? (start: first, end: inside.start + to), seeks: seeks));
     }
     await res.close();
   }
@@ -692,6 +844,11 @@ class StreamProxy {
   /// [master] narrowed to one of its qualities, [variant], keeping the audio it plays with.
   static String _narrowed(String master, String variant) => '$master#only=${Uri.encodeComponent(variant)}';
 
+  /// [master] narrowed to [variant] (one of its [variants]), for a player that is to get one
+  /// quality with the sound and subtitles it names and nothing else; [variant] as it is when it
+  /// already is one.
+  static String narrow(String master, String variant) => _onlyOf(variant) != null ? variant : _narrowed(master.split('#').first, variant);
+
   /// The quality a narrowed master keeps, or null.
   static String? _onlyOf(String url) {
     final i = url.indexOf('#only=');
@@ -712,14 +869,38 @@ class StreamProxy {
 }
 
 class StreamVariant {
-  const StreamVariant({required this.url, this.width = 0, this.height = 0, this.bandwidth = 0, this.name});
+  const StreamVariant({
+    required this.url,
+    this.width = 0,
+    this.height = 0,
+    this.bandwidth = 0,
+    this.name,
+    this.codecs,
+    this.frameRate = 0,
+    this.decoderDoubt = false,
+  });
   final String url;
   final int width;
   final int height;
   final int bandwidth;
   final String? name;
 
-  String get label => name ?? qualityLabel(width, height);
+  /// The master playlist's CODECS for it ("avc1.640033,mp4a.40.2"), when it says.
+  final String? codecs;
+
+  /// Its FRAME-RATE, when the master says (0 when not).
+  final double frameRate;
+
+  /// This device's decoders take its size but none lists its profile and level (TVs under-report
+  /// those, so it is kept, and marked in the Quality menu). See DecodeCheck.
+  final bool decoderDoubt;
+
+  /// Named by its size; a quality the master gives no size for, by its bitrate.
+  String get label => name ?? (width > 0 || height > 0 || bandwidth <= 0 ? qualityLabel(width, height) : '${(bandwidth / 1e6).toStringAsFixed(1)} Mbps');
+
+  /// The same quality, marked as one this device's decoders may not play.
+  StreamVariant doubted() =>
+      StreamVariant(url: url, width: width, height: height, bandwidth: bandwidth, name: name, codecs: codecs, frameRate: frameRate, decoderDoubt: true);
 
   /// How tall its picture is by its name ('4K' is 2160, '1080p' 1080): 0 when it doesn't say.
   int get lines => linesOf(label);

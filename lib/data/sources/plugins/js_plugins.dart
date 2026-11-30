@@ -13,6 +13,7 @@
 // No files, no other apps.
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -26,6 +27,7 @@ import 'package:flutter_js/flutter_js.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import '../../../core/platform/platform_detector.dart' show PlatformDetector;
 import '../../../core/platform/webos.dart';
 import '../../../core/platform/tizen_tv.dart';
 import '../../net.dart';
@@ -40,9 +42,66 @@ const _runTimeout = Duration(seconds: 25);
 /// What one script may hold in memory: one that runs away is stopped, not the app.
 const _memoryLimit = 96 * 1024 * 1024;
 
+/// The same on a TV, which has little memory and shares it with its player.
+const _tvMemoryLimit = 48 * 1024 * 1024;
+
+/// Engines running at once on a TV, whatever asks for them ([_Engines]).
+const _tvEngines = 2;
+
+/// An Android TV, an Apple TV, an LG or a Samsung TV.
+bool get _onTv => PlatformDetector.isTV() || LinuxTv.isTv;
+
+/// What a script may hold in memory here.
+int get _memoryHere => _onTv ? _tvMemoryLimit : _memoryLimit;
+
 /// Plugins of a repository asked at once: each is an engine of its own, so as many as the device
-/// has cores, 3 to 8 (a TV has few cores and little memory).
-final int _atOnce = math.max(3, math.min(8, Platform.numberOfProcessors));
+/// has cores, 3 to 8; on a TV, which has few cores and little memory, [_tvEngines].
+int get _atOnce => _onTv ? _tvEngines : math.max(3, math.min(8, Platform.numberOfProcessors));
+
+/// On a TV, no more than [_tvEngines] plugin engines at once, whatever asks for them: streams
+/// looked for, a plugin catalog's row or cards on Home, a catalog on Discover, a title's details.
+/// Each is a QuickJS engine of its own with the plugin runtime (some 330 KB of JavaScript) parsed
+/// afresh; one repository's section on Home asked for eleven at once. The rest wait their turn.
+/// Phones and computers start every engine when it is asked for.
+abstract final class _Engines {
+  static var _running = 0;
+  static final _waiting = Queue<Completer<void>>();
+
+  /// [start]s an engine once one may start, and gives its answer [limit] from then on (the wait
+  /// for a turn doesn't count). Its place goes to the next one waiting when it has finished, not
+  /// when its answer was given up on: it is still running then.
+  static Future<T> run<T>(Future<T> Function() start, Duration limit) async {
+    final tv = _onTv;
+    if (tv) await _take();
+    final Future<T> engine;
+    try {
+      engine = start();
+    } catch (_) {
+      if (tv) _give();
+      rethrow;
+    }
+    if (tv) unawaited(engine.then<void>((_) {}, onError: (Object _) {}).whenComplete(_give));
+    return engine.timeout(limit);
+  }
+
+  static Future<void> _take() async {
+    if (_running < _tvEngines) {
+      _running++;
+      return;
+    }
+    final turn = Completer<void>();
+    _waiting.add(turn);
+    await turn.future; // (handed on by an engine that finished)
+  }
+
+  static void _give() {
+    if (_waiting.isNotEmpty) {
+      _waiting.removeFirst().complete();
+    } else {
+      _running--;
+    }
+  }
+}
 
 /// Scripts downloaded at once when a repository is added or updated.
 const _downloadsAtOnce = 8;
@@ -1105,11 +1164,11 @@ function __vyseDescribe() {
 }
 ''';
 
-JavascriptRuntime _newRuntime() {
+JavascriptRuntime _newRuntime(int memoryLimit) {
   // a script that never ends is stopped by the engine after 20 s; one that eats memory, at the
   // limit, where the engine's library can set one
   if (Platform.isAndroid || Platform.isLinux || Platform.isWindows) {
-    return QuickJsRuntime2(timeout: 20000, memoryLimit: _canLimitMemory ? _memoryLimit : null);
+    return QuickJsRuntime2(timeout: 20000, memoryLimit: _canLimitMemory ? memoryLimit : null);
   }
   return getJavascriptRuntime(xhr: false);
 }
@@ -1201,8 +1260,10 @@ Future<List<FoundStream>> runPlugin(String code, Map<String, Object?> query, {St
     _loadQuickJsDeepBound();
     final helpers = await _helpers();
     final script = await _withRuntime(code);
+    // (decided here: the engine's isolate doesn't know it is on a TV)
+    final memory = _memoryHere;
     try {
-      res = await Isolate.run(() => _execute(script, query, helpers)).timeout(_runTimeout + const Duration(seconds: 5));
+      res = await _Engines.run(() => Isolate.run(() => _execute(script, query, helpers, memoryLimit: memory)), _runTimeout + const Duration(seconds: 5));
     } on TimeoutException {
       PluginLog.add(name, ['stopped: no answer in ${(_runTimeout + const Duration(seconds: 5)).inSeconds} s']);
       rethrow;
@@ -1238,8 +1299,9 @@ Future<Object?> callPlugin(String code, String entry, Map<String, Object?> args,
     _loadQuickJsDeepBound();
     final helpers = bare ? '' : await _helpers();
     final script = bare ? code : await _withRuntime(code);
+    final memory = _memoryHere;
     try {
-      res = await Isolate.run(() => _execute(script, args, helpers, entry: entry)).timeout(_runTimeout + const Duration(seconds: 5));
+      res = await _Engines.run(() => Isolate.run(() => _execute(script, args, helpers, entry: entry, memoryLimit: memory)), _runTimeout + const Duration(seconds: 5));
     } on TimeoutException {
       PluginLog.add(name, ['$entry stopped: no answer in ${(_runTimeout + const Duration(seconds: 5)).inSeconds} s']);
       rethrow;
@@ -1264,10 +1326,11 @@ Future<Map<String, Object?>> executeScriptForTest(String code, Map<String, Objec
 
 /// Runs the script in a fresh engine. Returns {streams, log, error?}: what it answered, the lines
 /// it logged (kept even when it fails or runs out of time), and the reason when it failed. With
-/// [entry], that function is asked instead of getStreams: {value, log, error?}.
-Future<Map<String, Object?>> _execute(String code, Map<String, Object?> query, String helpers, {String? entry}) async {
+/// [entry], that function is asked instead of getStreams: {value, log, error?}. [memoryLimit]:
+/// what the script may hold.
+Future<Map<String, Object?>> _execute(String code, Map<String, Object?> query, String helpers, {String? entry, int memoryLimit = _memoryLimit}) async {
   final logs = <String>[];
-  final rt = _newRuntime();
+  final rt = _newRuntime(memoryLimit);
   final done = Completer<Map<String, dynamic>>();
   var closed = false;
   // the engine runs a promise's next step only when asked: after every call into it, and often

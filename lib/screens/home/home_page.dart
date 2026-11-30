@@ -47,9 +47,38 @@ class _HomePageState extends State<HomePage> {
   String get _heroSource => Addons.tmdbOn ? 'tmdb' : [for (final r in MetaAddons.catalogs) r.key].take(3).join(',');
   Future<List<Media>> _loadHero() => Addons.tmdbOn ? _feed.hero() : AddonHome.hero();
 
+  /// What Home shows of your addons: TMDB on or off, which addons give rows and in what order, the
+  /// rows and cards each gives (its catalogs turned off left out) and their names, and where the
+  /// hero and the genre cards come from.
+  String get _addonsShown {
+    String ref(CatalogRef r) => '${r.key}=${r.title}${r.catalog.genreRequired ? '/${r.catalog.genres.firstOrNull}' : ''}';
+    String addon(Addon a) {
+      if (a.manifestUrl == Addon.tmdb.manifestUrl) return '${a.manifestUrl} ${a.enabled}';
+      final (rows, more) = AddonHome.split(a);
+      return '${a.manifestUrl} ${a.enabled} ${a.name}: ${rows.map(ref).join(', ')} | ${more.map(ref).join(', ')}';
+    }
+
+    return [
+      Addons.tmdbOn,
+      Addons.catalogAddons.isNotEmpty,
+      _heroSource,
+      AddonHome.genreSource?.key,
+      for (final a in _order) addon(a),
+    ].join('\n');
+  }
+
+  /// [_addonsShown] as Home was last laid out for.
+  late String _shownAddons;
+
   void _onAddons() {
     if (!mounted) return;
     if (afterBuild(_onAddons)) return;
+    // The list is set again with nothing Home shows changed (the daily refresh, the list read
+    // again, an account sync of the same list): nothing is rebuilt. With five addons, rebuilding
+    // was some ten thousand widgets, a freeze on a TV every time.
+    final shown = _addonsShown;
+    if (shown == _shownAddons) return;
+    _shownAddons = shown;
     setState(() {
       final from = _heroSource;
       if (from == _heroFrom) return;
@@ -76,6 +105,7 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+    _shownAddons = _addonsShown;
     Addons.list.addListener(_onAddons);
     HomeLook.changes.addListener(_onLook);
     _armIdle();
@@ -294,6 +324,20 @@ class _HomePageState extends State<HomePage> {
         ShelfLook(shape: s, landscapeWidth: landW, logos: logos, names: names, standIns: standIns),
     ];
 
+    // One of Home's rows, under the hero. Each is a child of the page's list of its own, so that
+    // only those near the screen are built, and so fetch their titles and decode their pictures:
+    // with five addons Home is some sixteen screens of rows. In the spotlight they are out of
+    // sight: out of a pointer's and a D-pad's reach too. ([key]: the row keeps its state while
+    // it is built, wherever it moves to.)
+    Widget row(Key key, Widget child) => IgnorePointer(
+      key: key,
+      ignoring: _immersive,
+      child: ExcludeFocus(
+        excluding: _immersive,
+        child: _FadeAway(hidden: _immersive, child: child),
+      ),
+    );
+
     // Not a focus stop itself: it only listens to the keys of what is focused inside it.
     return Focus(
       focusNode: _focus,
@@ -317,6 +361,11 @@ class _HomePageState extends State<HomePage> {
                 : null,
             child: ListView(
               controller: _scroll,
+              // a screen's worth of rows built past each edge: the row a D-pad moves to next is
+              // always there to move to (and the hero is built again before it is back in sight).
+              // In pixels: the webOS build's Flutter has no ScrollCacheExtent.viewport.
+              // ignore: deprecated_member_use
+              cacheExtent: size.height,
               padding: EdgeInsets.only(
                 bottom: phone ? 90 + MediaQuery.paddingOf(context).bottom : 40,
               ),
@@ -368,70 +417,63 @@ class _HomePageState extends State<HomePage> {
                     );
                   },
                 ),
-                IgnorePointer(
-                  ignoring: _immersive,
-                  // in the spotlight the rows are out of sight: out of a D-pad's reach too
-                  child: ExcludeFocus(
-                  excluding: _immersive,
-                  child: _FadeAway(
-                    hidden: _immersive,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(height: phone ? 8 : 4),
-                        ContinueWatchingRow(
-                          posterWidth: cards == HomeCards.posters ? posterW : null,
-                          scale: scale,
-                          logos: logos,
-                          names: names,
-                        ),
-                        // TMDB's rows and each metadata addon's, in your order (Settings > Addons)
-                        for (final a in _order)
-                          if (a.manifestUrl == Addon.tmdb.manifestUrl) ...[
-                            titles('Hot right now', _feed.hero, CardShape.backdrop),
-                            _BecauseRow(
-                              hero: _hero,
-                              feed: _feed,
-                              posterWidth: posterW,
-                              shape: shapes.next(CardShape.poster),
-                              landscapeWidth: landW,
-                              logos: logos,
-                              names: names,
-                              standIns: standIns,
-                            ),
-                            top10("Today's top 10 films", _feed.topMoviesToday),
-                            titles('Series everyone is watching', _feed.popularTv, CardShape.poster),
-                            Shelf<WatchProvider>(
-                              title: 'Streaming services',
-                              load: _feed.providers,
-                              itemWidth: (phone ? 120 : 172) * scale,
-                              itemHeight: (phone ? 92 : 118) * scale,
-                              maxItems: 40,
-                              itemBuilder: (_, p, _) => PlatformTile(provider: p),
-                            ),
-                            titles('In cinemas now', _feed.nowPlaying, CardShape.backdrop),
-                            titles('Anime picks', _feed.anime, CardShape.poster),
-                            top10("Today's top 10 series", _feed.topTvToday),
-                            if (categories) const GenreGrid(),
-                            titles('All-time greats', _feed.topRated, CardShape.poster),
-                            titles('Coming soon', _feed.upcoming, CardShape.backdrop),
-                          ] else
-                            AddonSection(
-                              key: ValueKey('addon/${a.manifestUrl}'),
-                              addon: a,
-                              posterWidth: posterW,
-                              looks: addonLooks(a),
-                              collections: categories,
-                            ),
-                        // TMDB off: genre cards from your addons, or where to turn one on
-                        if (!Addons.tmdbOn)
-                          if (Addons.catalogAddons.isEmpty) const NoMetadata() else if (categories) const AddonGenreGrid(),
-                        const _Footer(),
-                      ],
-                    ),
-                  ),
+                row(const ValueKey('top'), SizedBox(height: phone ? 8 : 4)),
+                row(
+                  const ValueKey('continue'),
+                  ContinueWatchingRow(
+                    posterWidth: cards == HomeCards.posters ? posterW : null,
+                    scale: scale,
+                    logos: logos,
+                    names: names,
                   ),
                 ),
+                // TMDB's rows and each metadata addon's, in your order (Settings > Addons)
+                for (final a in _order)
+                  if (a.manifestUrl == Addon.tmdb.manifestUrl) ...[
+                    row(const ValueKey('tmdb/hot'), titles('Hot right now', _feed.hero, CardShape.backdrop)),
+                    row(
+                      const ValueKey('tmdb/because'),
+                      _BecauseRow(
+                        hero: _hero,
+                        feed: _feed,
+                        posterWidth: posterW,
+                        shape: shapes.next(CardShape.poster),
+                        landscapeWidth: landW,
+                        logos: logos,
+                        names: names,
+                        standIns: standIns,
+                      ),
+                    ),
+                    row(const ValueKey('tmdb/top-films'), top10("Today's top 10 films", _feed.topMoviesToday)),
+                    row(const ValueKey('tmdb/series'), titles('Series everyone is watching', _feed.popularTv, CardShape.poster)),
+                    row(
+                      const ValueKey('tmdb/services'),
+                      Shelf<WatchProvider>(
+                        title: 'Streaming services',
+                        load: _feed.providers,
+                        itemWidth: (phone ? 120 : 172) * scale,
+                        itemHeight: (phone ? 92 : 118) * scale,
+                        maxItems: 40,
+                        itemBuilder: (_, p, _) => PlatformTile(provider: p),
+                      ),
+                    ),
+                    row(const ValueKey('tmdb/cinemas'), titles('In cinemas now', _feed.nowPlaying, CardShape.backdrop)),
+                    row(const ValueKey('tmdb/anime'), titles('Anime picks', _feed.anime, CardShape.poster)),
+                    row(const ValueKey('tmdb/top-series'), top10("Today's top 10 series", _feed.topTvToday)),
+                    if (categories) row(const ValueKey('tmdb/genres'), const GenreGrid()),
+                    row(const ValueKey('tmdb/greats'), titles('All-time greats', _feed.topRated, CardShape.poster)),
+                    row(const ValueKey('tmdb/soon'), titles('Coming soon', _feed.upcoming, CardShape.backdrop)),
+                  ] else
+                    // (each of its rows and its collection cards a child of their own too)
+                    for (final piece in AddonSection(addon: a, posterWidth: posterW, looks: addonLooks(a), collections: categories).pieces(context))
+                      row(piece.key!, piece),
+                // TMDB off: genre cards from your addons, or where to turn one on
+                if (!Addons.tmdbOn)
+                  if (Addons.catalogAddons.isEmpty)
+                    row(const ValueKey('no-metadata'), const NoMetadata())
+                  else if (categories)
+                    row(const ValueKey('addon-genres'), const AddonGenreGrid()),
+                row(const ValueKey('footer'), const _Footer()),
               ],
             ),
           ),
@@ -708,7 +750,12 @@ class _SeedItem extends StatelessWidget {
             height: 45,
             child: media.poster() == null
                 ? const ColoredBox(color: VyseColors.surface)
-                : CachedNetworkImage(imageUrl: media.poster()!, fit: BoxFit.cover, errorWidget: (_, _, _) => const ColoredBox(color: VyseColors.surface)),
+                : CachedNetworkImage(
+                    imageUrl: media.poster()!,
+                    fit: BoxFit.cover,
+                    memCacheWidth: decodeWidth(context, 30),
+                    errorWidget: (_, _, _) => const ColoredBox(color: VyseColors.surface),
+                  ),
           ),
         ),
         const SizedBox(width: 12),

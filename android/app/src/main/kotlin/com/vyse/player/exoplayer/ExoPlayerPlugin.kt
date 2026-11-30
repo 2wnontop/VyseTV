@@ -277,6 +277,11 @@ class ExoPlayerPlugin :
         SoftwareVideo.mode = call.argument<String>("mode") ?: SoftwareVideo.AUTO
         result.success(null)
       }
+      // VyseTV: Settings > Playback > Network > Encrypted DNS, from the next video (EncryptedDns)
+      "setEncryptedDns" -> {
+        EncryptedDns.url = call.argument<String>("url") ?: ""
+        result.success(null)
+      }
       "setSubtitleStyle" -> handleSetSubtitleStyle(call, result)
       "setBoxFitMode" -> handleSetBoxFitMode(call, result)
       "setVideoZoom" -> handleSetVideoZoom(call, result)
@@ -420,6 +425,9 @@ class ExoPlayerPlugin :
     val externalSubtitles = call.argument<List<Map<String, Any?>>>("externalSubtitles")
     // Server-reported frame rate for this item; -1 when the metadata did not carry one.
     val contentFrameRate = call.argument<Number>("contentFrameRate")?.toFloat() ?: -1f
+    // VyseTV: the app has a smaller quality of this video to go to, should its picture be too
+    // big for this device's decoder (ExoPlayerCore.stepDownInsteadOfFallback)
+    val lowerQuality = call.argument<Boolean>("lowerQuality") ?: false
 
     if (uri == null) {
       result.error("INVALID_ARGS", "Missing 'uri'", null)
@@ -502,7 +510,8 @@ class ExoPlayerPlugin :
         mediaGeneration = request.mediaGeneration,
         isLive = isLive,
         externalSubtitleList = request.externalSubtitles,
-        contentFrameRate = request.contentFrameRate
+        contentFrameRate = request.contentFrameRate,
+        lowerQualityAvailable = lowerQuality
       )
       request.success()
     }
@@ -526,6 +535,9 @@ class ExoPlayerPlugin :
     options.add("secondary-sid=no")
     appendExternalSubtitleOptions(options, externalSubtitles)
     appendHttpHeaderOptions(options, headers)
+    // VyseTV: a stream through the app's relay: a piece that fails to open is asked again
+    // (FFmpeg's default is to skip it), as PlayerNative does for the mpv engine
+    if (uri.startsWith("http://127.0.0.1:") && uri.contains("/hls/")) options.add("demuxer-lavf-o-append=seg_max_retry=3")
     val optionsStr = options.joinToString(",")
     core.command(arrayOf("loadfile", uri, "replace", "-1", optionsStr), onComplete)
   }

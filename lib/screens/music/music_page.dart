@@ -21,6 +21,7 @@ import '../../widgets/section_chrome.dart';
 import 'music_pages.dart';
 import 'music_shell.dart' show MusicShellScope;
 import 'music_ui.dart';
+import 'playlist_import.dart';
 
 /// Music tab, from YouTube Music. Idle: made for you, your library at a glance, what you played,
 /// then YouTube Music's own home. Typing: everything for the query, or one kind of it.
@@ -50,9 +51,15 @@ class _MusicPageState extends State<MusicPage> {
 
   void _typed() {
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 420), () => _search(_text.text));
     _suggestTimer?.cancel();
     final now = _text.text;
+    // a pasted playlist link: that playlist at once, and nothing to suggest
+    if (YtListLink.parse(now) != null) {
+      if (_suggestions.isNotEmpty) setState(() => _suggestions = const []);
+      _search(now);
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 420), () => _search(_text.text));
     _suggestTimer = Timer(const Duration(milliseconds: 160), () async {
       final s = await YtMusic.instance.suggestions(now);
       if (mounted && _text.text == now) setState(() => _suggestions = s.where((x) => x.toLowerCase() != now.trim().toLowerCase()).take(6).toList());
@@ -82,13 +89,21 @@ class _MusicPageState extends State<MusicPage> {
     _search(s);
   }
 
-  Widget _content(String query) => AnimatedSwitcher(
-    duration: const Duration(milliseconds: 340),
-    switchInCurve: Curves.easeOutCubic,
-    switchOutCurve: Curves.easeInCubic,
-    layoutBuilder: (current, previous) => Stack(alignment: Alignment.topCenter, children: [...previous, ?current]),
-    child: query.isEmpty ? const _Home(key: ValueKey('home')) : _Results(key: ValueKey('q/$query'), query: query),
-  );
+  Widget _content(String query) {
+    // a YouTube playlist's link (or id): that playlist, to keep as yours
+    final list = YtListLink.parse(query);
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 340),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      layoutBuilder: (current, previous) => Stack(alignment: Alignment.topCenter, children: [...previous, ?current]),
+      child: query.isEmpty
+          ? const _Home(key: ValueKey('home'))
+          : list != null
+          ? PlaylistImportView(key: ValueKey('list/${list.id}'), link: list, orSearch: (_) => _Results(key: ValueKey('q/$query'), query: query))
+          : _Results(key: ValueKey('q/$query'), query: query),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -147,7 +162,7 @@ class _MusicPageState extends State<MusicPage> {
                     child: FadeSlideIn(
                       delay: const Duration(milliseconds: 90),
                       offset: 10,
-                      child: VyseSearchField(controller: _text, hint: 'Search artists, songs, albums and playlists', onSubmit: _pick),
+                      child: VyseSearchField(controller: _text, hint: 'Search music, or paste a playlist link', onSubmit: _pick),
                     ),
                   ),
                 ),

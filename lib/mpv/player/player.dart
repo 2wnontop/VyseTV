@@ -167,8 +167,14 @@ abstract class Player {
 
   /// Set the playback volume.
   ///
-  /// [volume] - Volume level from 0.0 (muted) to 100.0 (max).
+  /// [volume] - Volume level from 0.0 (muted) through 100.0 (the sound as it is) to
+  /// [maxVolume]; above 100 the sound is made louder (a boost).
   Future<void> setVolume(double volume);
+
+  /// VyseTV: the loudest [setVolume] goes here. 130 where mpv plays (its `volume-max`, set as
+  /// the core starts): 100 is the sound as it is, and up to 130 a boost. 100 on engines that
+  /// can't go above it: Media3 (until it hands the video to mpv), an LG's or a Samsung's own player.
+  double get maxVolume;
 
   /// Set the playback rate/speed.
   ///

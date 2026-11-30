@@ -8,6 +8,7 @@ import 'package:window_manager/window_manager.dart';
 import '../../core/layout.dart';
 import '../../core/platform/platform_detector.dart' show PlatformDetector;
 import '../../core/theme.dart';
+import '../../data/discord/discord_status.dart';
 import '../../data/playback/audio_focus.dart';
 import '../../data/playback/player_engine.dart';
 import '../../data/live_tv/live_tv.dart';
@@ -26,6 +27,7 @@ import '../../widgets/common.dart';
 import '../../widgets/section_chrome.dart';
 import '../player/picture_shape.dart';
 import '../player/picture_shape_button.dart';
+import '../player/volume_slider.dart';
 import '../party/rooms_view.dart' show openRoom;
 import '../shell/shell.dart' show WindowBar;
 
@@ -152,11 +154,16 @@ class _LiveTvPlayerPageState extends State<LiveTvPlayerPage> with WidgetsBinding
       unawaited(SystemChrome.setPreferredOrientations(const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]));
     }
     _subs
-      ..add(_player.streams.playing.listen((v) => setState(() => _playing = v)))
+      ..add(_player.streams.playing.listen((v) {
+        setState(() => _playing = v);
+        _discord();
+      }))
       ..add(_player.streams.buffering.listen((v) => setState(() => _buffering = v)))
       ..add(_player.streams.position.listen((p) {
         // per-frame updates would rebuild the seek bar 60 times a second
         if ((p - _position.value).abs() >= const Duration(milliseconds: 200)) _position.value = p;
+        // (a film from a portal has a bar on Discord too: where it is, now and then, for seeks)
+        if (!_item.live && DateTime.now().difference(_toldDiscord) > const Duration(seconds: 10)) _discord();
       }))
       ..add(_player.streams.duration.listen((d) => _duration.value = d))
       ..add(_player.streams.error.listen((e) => setState(() => _error = e.message)));
@@ -197,12 +204,37 @@ class _LiveTvPlayerPageState extends State<LiveTvPlayerPage> with WidgetsBinding
     if (_turned) unawaited(SystemChrome.setPreferredOrientations(const []));
     if (_fullscreen && isDesktopNative) windowManager.setFullScreen(false);
     AudioFocus.release(this);
+    DiscordStatus.channel.hide(this);
     _picture.dispose();
     _listRegion.dispose();
     _player.dispose();
     _position.dispose();
     _duration.dispose();
     super.dispose();
+  }
+
+  /// When this channel was tuned in, and when Discord was last told (data/discord).
+  DateTime _tunedAt = DateTime.now();
+  DateTime _toldDiscord = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Your Discord status, on a computer: the channel, and how long it has been on.
+  void _discord() {
+    if (!DiscordStatus.here || !mounted) return;
+    _toldDiscord = DateTime.now();
+    final it = _item;
+    DiscordStatus.channel.show(
+      this,
+      NowChannel(
+        name: it.title,
+        logo: discordImage(it.logo),
+        live: it.live,
+        paused: !_playing && !_buffering,
+        since: _tunedAt,
+        position: _position.value,
+        duration: _duration.value,
+        at: _toldDiscord,
+      ),
+    );
   }
 
   /// Everyone in your room watches this channel through one connection, on the relay. This player
@@ -246,6 +278,8 @@ class _LiveTvPlayerPageState extends State<LiveTvPlayerPage> with WidgetsBinding
       _buffering = true;
       _epg = _item.epg?.call();
     });
+    _tunedAt = DateTime.now();
+    _discord();
     try {
       // (Media3 introduces itself to the provider the way mpv does, so a line that plays on one
       // plays on the other. An LG TV's player too: it cannot be told what to call itself, so
@@ -273,8 +307,8 @@ class _LiveTvPlayerPageState extends State<LiveTvPlayerPage> with WidgetsBinding
   }
 
   void _setVolume(double v) {
-    setState(() => _volume = v);
-    _player.setVolume(v);
+    setState(() => _volume = v.clamp(0.0, volumeTopOf(_player)));
+    _player.setVolume(_volume);
   }
 
   void _mute() {
@@ -511,7 +545,10 @@ class _LiveTvPlayerPageState extends State<LiveTvPlayerPage> with WidgetsBinding
                           IconButton(
                             tooltip: 'Mute (M)',
                             onPressed: _mute,
-                            icon: Icon(_volume == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded),
+                            icon: Icon(
+                              _volume == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                              color: volumeBoosted(_volume) ? VyseColors.accent : null, // (boosted)
+                            ),
                           ),
                           if (!phone && playersHaveVolume)
                             SizedBox(
@@ -527,7 +564,7 @@ class _LiveTvPlayerPageState extends State<LiveTvPlayerPage> with WidgetsBinding
                                 // a mouse's slider; a D-pad passes it over (Mute is beside it)
                                 child: ExcludeFocus(
                                   excluding: InputModeTracker.isKeyboardMode(context),
-                                  child: Slider(value: _volume, max: 100, onChanged: _setVolume),
+                                  child: VolumeSlider(volume: _volume, max: volumeTopOf(_player), onChanged: _setVolume),
                                 ),
                               ),
                             ),

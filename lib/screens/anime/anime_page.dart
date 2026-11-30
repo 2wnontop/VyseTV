@@ -14,6 +14,7 @@ import '../../widgets/common.dart';
 import '../../widgets/voice_search.dart';
 import '../../widgets/media_rows.dart';
 import '../../widgets/page_scrollbar.dart';
+import '../../widgets/section_chrome.dart' show NetImage;
 import '../details/details_page.dart' show openAnime, animeColor, airsIn;
 
 /// The Anime tab: AniList's catalogue with search and every filter AniList's own browse page has.
@@ -557,22 +558,26 @@ class AnimeCard extends StatelessWidget {
       label: a.title,
       onTap: () => openAnime(context, a, heroTag: tag),
       builder: (hovered) => Stack(fit: StackFit.expand, children: [
-        _MaybeHero(
-          tag: tag,
-          child: cover == null
-              ? Container(
-                  color: tint.withValues(alpha: .35),
-                  padding: const EdgeInsets.all(12),
-                  alignment: Alignment.center,
-                  child: Text(a.title, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: VyseColors.textDim)),
-                )
-              : CachedNetworkImage(
-                  imageUrl: cover,
-                  fit: BoxFit.cover,
-                  fadeInDuration: const Duration(milliseconds: 300),
-                  placeholder: (_, _) => ColoredBox(color: tint.withValues(alpha: .35)),
-                  errorWidget: (_, _, _) => ColoredBox(color: tint.withValues(alpha: .35)),
-                ),
+        // (the decode width is worked out outside the Hero, so its flight back keeps this copy)
+        LayoutBuilder(
+          builder: (context, c) => _MaybeHero(
+            tag: tag,
+            child: cover == null
+                ? Container(
+                    color: tint.withValues(alpha: .35),
+                    padding: const EdgeInsets.all(12),
+                    alignment: Alignment.center,
+                    child: Text(a.title, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: VyseColors.textDim)),
+                  )
+                : CachedNetworkImage(
+                    imageUrl: cover,
+                    fit: BoxFit.cover,
+                    memCacheWidth: NetImage.note(cover, decodeWidth(context, coverWidth(c))),
+                    fadeInDuration: const Duration(milliseconds: 300),
+                    placeholder: (_, _) => ColoredBox(color: tint.withValues(alpha: .35)),
+                    errorWidget: (_, _, _) => ColoredBox(color: tint.withValues(alpha: .35)),
+                  ),
+          ),
         ),
         AnimatedOpacity(
           opacity: hovered ? 1 : 0,

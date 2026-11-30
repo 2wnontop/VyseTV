@@ -92,6 +92,8 @@ abstract final class PlayerEngine {
     return switch (why?.kind) {
       'audio' => "Media3 can't play this sound$named · using mpv",
       'video' => "Media3 can't play this picture$named · using mpv",
+      // (a picture bigger than 1080p the decoder refused, with no smaller quality to go to)
+      'video-too-big' => "This TV's decoder refused a picture this big$named · trying mpv",
       // not about Media3 at all: the address stopped sending. mpv asks for it again.
       'stream' => 'The stream stalled on Media3 · trying mpv',
       'format' => "Media3 can't read this file · using mpv",

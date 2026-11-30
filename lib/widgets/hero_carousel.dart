@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../core/baked_gradient.dart';
 import '../core/layout.dart';
 import '../core/nav.dart';
 import '../core/logs/perf.dart';
@@ -16,6 +17,7 @@ import '../screens/player/player_page.dart';
 import '../data/trackers/tracker_hub.dart';
 import '../core/platform/platform_detector.dart' show PlatformDetector;
 import 'common.dart';
+import 'section_chrome.dart' show NetImage;
 
 const _ease = Curves.easeInOutCubic;
 const _morph = Duration(milliseconds: 720);
@@ -290,7 +292,11 @@ int screenDecodeWidth(BuildContext context) {
   final mq = MediaQuery.of(context);
   final w = (mq.size.width * mq.devicePixelRatio).round().clamp(640, 3840);
   // the weakest TV boxes, and LG and Samsung TVs: no wider than the file they are given ([backdropSize])
-  return Lean.weak || LinuxTv.isTv ? math.min(w, 1280) : w;
+  if (Lean.weak || LinuxTv.isTv) return math.min(w, 1280);
+  // Any other TV: 1920 at most. Some hand the app a 4K surface, where a slide decoded as wide
+  // as the screen is 33 MB, and 66 MB with the next one warmed, out of a 128 MB image cache,
+  // beside the video's own buffers; at 1920 it is 8 MB. Under the scrims nobody sees the rest.
+  return PlatformDetector.isTV() ? math.min(w, 1920) : w;
 }
 
 /// Which copy of a backdrop fills the screen: TMDB's original, or on the weakest TV boxes its
@@ -363,18 +369,16 @@ class _Scrims extends StatelessWidget {
           Scrim.bottom(alphas: [1, .78 - .18 * t, 0], stops: [0, .22 + .06 * t, .6]),
           // top shade so window controls and the rail logo stay readable
           const Scrim.top(alphas: [.45, 0], stops: [0, .22]),
-          // a soft pool of shadow under centred text
+          // a soft pool of shadow under centred text (on a TV from a picture of itself)
           if (t > 0)
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(0, .75),
-                  radius: .9,
-                  colors: [
-                    bg.withValues(alpha: .55 * t),
-                    bg.withValues(alpha: 0),
-                  ],
-                ),
+            GradientBox(
+              gradient: RadialGradient(
+                center: const Alignment(0, .75),
+                radius: .9,
+                colors: [
+                  bg.withValues(alpha: .55 * t),
+                  bg.withValues(alpha: 0),
+                ],
               ),
             ),
         ],
@@ -433,6 +437,9 @@ class _FoldingPoster extends StatelessWidget {
                     : CachedNetworkImage(
                         imageUrl: media.poster('w500')!,
                         fit: BoxFit.cover,
+                        // (decoded as wide as it is drawn, not as the file: an addon's poster
+                        // can be 2000 pixels wide)
+                        memCacheWidth: NetImage.decodeWidthFor(context, width),
                       ),
               ),
             ),
@@ -575,14 +582,18 @@ class _Title extends StatelessWidget {
       builder: (context, snap) {
         final url = snap.data;
         if (url == null) return text;
+        final maxWidth = compact ? 280.0 : 460.0;
         return ConstrainedBox(
           constraints: BoxConstraints(
             maxHeight: compact ? 96 : 150,
-            maxWidth: compact ? 280 : 460,
+            maxWidth: maxWidth,
           ),
           child: CachedNetworkImage(
             imageUrl: url,
             fit: BoxFit.contain,
+            // (never drawn wider than its box: decoded at most that wide, by its width only so
+            // it keeps its shape)
+            memCacheWidth: NetImage.decodeWidthFor(context, maxWidth),
             fadeInDuration: const Duration(milliseconds: 300),
             placeholder: (_, _) => text,
             errorWidget: (_, _, _) => text,

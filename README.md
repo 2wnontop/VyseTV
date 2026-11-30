@@ -264,7 +264,7 @@ The repository carries the torrent engine's binaries for every platform under `p
 
 Nothing has to be set up for a first build.
 
-- **TMDB.** A key is built in. To use your own: `--dart-define=TMDB_API_KEY=yourkey` on any `flutter build` or `flutter run` line.
+- **TMDB.** A key is built in. Anyone can use their own instead in Settings > Addons > TMDB key (a v3 API key or a v4 API Read Access Token from themoviedb.org); it stays in that device's keychain, and VyseTV's key takes over if TMDB stops accepting it. To change the built-in one: `--dart-define=TMDB_API_KEY=yourkey` on any `flutter build` or `flutter run` line.
 - **Trackers.** The client ids are in `lib/data/trackers/tracker_keys.dart`, with a note above each on how to register your own. They are client ids only. None of the sign-ins needs a secret, and none belongs in that file.
 
 ### Windows

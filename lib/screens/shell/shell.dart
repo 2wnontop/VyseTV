@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../../core/baked_gradient.dart';
 import '../../core/layout.dart';
 import '../../core/nav.dart';
 import '../../core/nav_sections.dart';
@@ -22,6 +23,7 @@ import '../../data/party/friends.dart';
 import '../../data/party/party_music.dart';
 import '../../data/party/watch_party.dart';
 import '../../data/catalog/discover.dart';
+import '../../data/discord/discord_status.dart';
 import '../../data/updates/updater.dart';
 import '../../dpad/covered_route_focus_boundary.dart';
 import '../../dpad/dpad_reveal.dart';
@@ -277,6 +279,7 @@ class _AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     _live = this;
+    DiscordStatus.section.value = _current; // ("Browsing Home" on a computer's Discord status)
     // the minimized player and the floating chat live over every page from here on
     WidgetsBinding.instance.addPostFrameCallback((_) => FloatingLayer.attach());
     WatchParty.state.addListener(_watchChanged);
@@ -414,6 +417,8 @@ class _AppShellState extends State<AppShell> {
       _settingsOpen = 0; // a tab's navigator starts over each time it's shown
     });
     _section.value = id;
+    DiscordStatus.section.value = id;
+    DiscordStatus.inSettings.value = false;
   }
 
   void _select(String id) {
@@ -458,6 +463,7 @@ class _AppShellState extends State<AppShell> {
       // after the pop that reported it has finished
       scheduleMicrotask(_settle);
     }
+    DiscordStatus.inSettings.value = _settingsOpen > 0;
   }
 
   /// Profile & settings open inside the current tab, so Back returns to where you were.
@@ -626,12 +632,11 @@ class _AppShellState extends State<AppShell> {
                 child: LayoutBuilder(builder: (context, c) {
                   final w = c.maxWidth <= 0 ? 1.0 : c.maxWidth;
                   final rail = (Layout.railExpanded / w).clamp(.1, .6).toDouble();
-                  return DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: const [Color(0xF205070D), Color(0xE605070D), Color(0x0005070D)],
-                        stops: [0, rail, (rail + .25).clamp(rail, 1.0).toDouble()],
-                      ),
+                  // (on a TV from a strip of itself, core/baked_gradient.dart)
+                  return GradientBox(
+                    gradient: LinearGradient(
+                      colors: const [Color(0xF205070D), Color(0xE605070D), Color(0x0005070D)],
+                      stops: [0, rail, (rail + .25).clamp(rail, 1.0).toDouble()],
                     ),
                   );
                 }),
@@ -761,18 +766,17 @@ class _AmbientGlow extends StatelessWidget {
             return AnimatedSwitcher(
               duration: const Duration(milliseconds: 500),
               // (not on the weakest TV boxes, core/lean.dart: it is the whole screen blended
-              // through a round gradient for every frame of every page)
+              // through a round gradient for every frame of every page. On other TVs from a
+              // picture of itself: core/baked_gradient.dart)
               child: !t.glow || Lean.weak
                   ? const SizedBox.expand()
-                  : DecoratedBox(
+                  : GradientBox(
                       key: ValueKey(t.id),
-                      decoration: BoxDecoration(
-                        gradient: RadialGradient(
-                          center: const Alignment(.7, -1.15),
-                          radius: 1.25,
-                          colors: [t.color.withValues(alpha: .16), t.color.withValues(alpha: .05), t.color.withValues(alpha: 0)],
-                          stops: const [0, .45, 1],
-                        ),
+                      gradient: RadialGradient(
+                        center: const Alignment(.7, -1.15),
+                        radius: 1.25,
+                        colors: [t.color.withValues(alpha: .16), t.color.withValues(alpha: .05), t.color.withValues(alpha: 0)],
+                        stops: const [0, .45, 1],
                       ),
                       child: const SizedBox.expand(),
                     ),

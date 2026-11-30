@@ -12,6 +12,7 @@ import '../../dpad/dpad_picture.dart';
 import '../../dpad/focusable_wrapper.dart';
 import '../../dpad/input_mode_tracker.dart';
 import '../../widgets/common.dart';
+import '../player/volume_slider.dart';
 import 'party_strip.dart';
 import '../../core/platform/platform_detector.dart' show PlatformDetector;
 
@@ -172,7 +173,7 @@ class _PartyLivePlayerState extends State<PartyLivePlayer> {
   }
 
   void _setVolume(double v) {
-    setState(() => _volume = v.clamp(0, 100));
+    setState(() => _volume = v.clamp(0.0, volumeTopOf(_player)));
     _player.setVolume(_volume);
     _poke();
   }
@@ -318,7 +319,10 @@ class _PartyLivePlayerState extends State<PartyLivePlayer> {
                                 // a mouse's slider; a D-pad passes it over (Mute is beside it)
                                 child: ExcludeFocus(
                                   excluding: InputModeTracker.isKeyboardMode(context),
-                                  child: Slider(value: _volume.clamp(0, 100), max: 100, activeColor: Colors.white, inactiveColor: Colors.white24, onChanged: _setVolume),
+                                  child: SliderTheme(
+                                    data: SliderTheme.of(context).copyWith(activeTrackColor: Colors.white, inactiveTrackColor: Colors.white24, thumbColor: Colors.white),
+                                    child: VolumeSlider(volume: _volume, max: volumeTopOf(_player), onChanged: _setVolume),
+                                  ),
                                 ),
                               ),
                               ],

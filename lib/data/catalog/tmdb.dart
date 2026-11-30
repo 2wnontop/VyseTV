@@ -1,17 +1,12 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../net.dart' show decodeJsonBytes;
 import '../sources/addons.dart' show Addons;
 import 'meta_addons.dart';
-
-// TMDB v3 key. Override at build time with --dart-define=TMDB_API_KEY=...
-const _apiKey = String.fromEnvironment(
-  'TMDB_API_KEY',
-  defaultValue: 'b3556f3b206e16f82df4d1f6fd4545e6',
-);
+import 'tmdb_key.dart';
 
 const _imageBase = 'https://image.tmdb.org/t/p';
 
@@ -168,19 +163,15 @@ class TmdbException implements Exception {
 }
 
 class Tmdb {
-  static final _client = http.Client();
-
+  // (asked with your own TMDB key when you added one, VyseTV's otherwise: tmdb_key.dart)
   static Future<Map<String, dynamic>> _get(String path, [Map<String, String> query = const {}]) async {
-    final uri = Uri.https('api.themoviedb.org', '/3$path', {
-      'api_key': _apiKey,
-      'language': 'en-US',
-      ...query,
-    });
-    final res = await _client.get(uri).timeout(const Duration(seconds: 15));
+    final res = await TmdbKey.get(path, query: {'language': 'en-US', ...query});
     if (res.statusCode != 200) {
       throw TmdbException('TMDB returned ${res.statusCode} for $path');
     }
-    return jsonDecode(res.body) as Map<String, dynamic>;
+    // (from the bytes, and a big answer on another isolate: a title's page with its credits,
+    // videos and recommendations is a few hundred KB, read during the page's own transition)
+    return await decodeJsonBytes(res.bodyBytes) as Map<String, dynamic>;
   }
 
   static Future<List<Media>> search(String q, {required bool tv}) =>

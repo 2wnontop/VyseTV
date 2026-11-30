@@ -13,6 +13,7 @@ import '../../data/playback/watch_progress.dart';
 import '../../dpad/dpad_traversal.dart' show Dpad, DpadRail;
 import '../player/player_page.dart';
 import '../../widgets/common.dart';
+import '../../widgets/section_chrome.dart' show NetImage;
 import '../../widgets/watched_marks.dart';
 
 const _still = 'https://image.tmdb.org/t/p/w780';
@@ -546,11 +547,14 @@ class _Preview extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             if (art != null)
-              CachedNetworkImage(
-                imageUrl: art,
-                fit: BoxFit.cover,
-                fadeInDuration: const Duration(milliseconds: 250),
-                placeholder: (_, _) => const ColoredBox(color: VyseColors.surfaceHi),
+              LayoutBuilder(
+                builder: (context, c) => CachedNetworkImage(
+                  imageUrl: art,
+                  fit: BoxFit.cover,
+                  memCacheWidth: NetImage.decodeWidthFor(context, c.maxWidth, most: 3840),
+                  fadeInDuration: const Duration(milliseconds: 250),
+                  placeholder: (_, _) => const ColoredBox(color: VyseColors.surfaceHi),
+                ),
               ),
             // big faint episode number in the corner of the frame
             Positioned(
@@ -1180,7 +1184,7 @@ class _HoverCard extends StatelessWidget {
             height: 32,
             child: episode.thumb == null
                 ? const ColoredBox(color: VyseColors.surfaceHi)
-                : CachedNetworkImage(imageUrl: episode.thumb!, fit: BoxFit.cover, fadeInDuration: Duration.zero),
+                : CachedNetworkImage(imageUrl: episode.thumb!, fit: BoxFit.cover, memCacheWidth: NetImage.decodeWidthFor(context, 56), fadeInDuration: Duration.zero),
           ),
         ),
         const SizedBox(width: 9),

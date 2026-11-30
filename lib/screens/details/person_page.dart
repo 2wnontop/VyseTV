@@ -12,8 +12,10 @@ import '../../core/lean.dart';
 import '../../data/catalog/tmdb.dart';
 import '../../dpad/dpad_root.dart' show backBindings;
 import '../../widgets/common.dart';
+import '../../widgets/hero_carousel.dart' show screenDecodeWidth;
 import '../../widgets/media_rows.dart';
 import '../../widgets/page_scrollbar.dart';
+import '../../widgets/section_chrome.dart' show NetImage;
 
 /// A person: portrait, bio, facts, socials, Known for, Photos and a filmography by department.
 /// Renders immediately from what the caller knows (name, photo) and fills in from TMDB.
@@ -172,6 +174,7 @@ class _Backdrop extends StatelessWidget {
                 imageUrl: media!.backdrop()!,
                 fit: BoxFit.cover,
                 alignment: const Alignment(.4, -.3),
+                memCacheWidth: screenDecodeWidth(context),
                 fadeInDuration: const Duration(milliseconds: 600),
                 // the even dim, painted with the picture rather than as a layer over the screen
                 // (and lean, the darkening as the page scrolls too: ScrollVeil)
@@ -271,10 +274,10 @@ class _Portrait extends StatelessWidget {
           : CachedNetworkImage(
               imageUrl: person.photoLarge!,
               fit: BoxFit.cover,
+              memCacheWidth: decodeWidth(context, width),
               fadeInDuration: Duration.zero,
               // the search / cast tile already cached the small copy
-              placeholder: (_, _) =>
-                  small == null ? const SizedBox() : Image(image: CachedNetworkImageProvider(small), fit: BoxFit.cover),
+              placeholder: (_, _) => small == null ? const SizedBox() : Image(image: NetImage.copyFor(context, small, width), fit: BoxFit.cover),
             ),
     );
     if (heroTag == null) return FadeSlideIn(offset: 14, child: portrait);
@@ -603,6 +606,8 @@ class _PhotoTile extends StatelessWidget {
           scale: hovered ? 1.05 : 1,
           duration: const Duration(milliseconds: 400),
           curve: Curves.easeOutCubic,
+          // Decoded as it is: TMDB's 632-tall copy, about the tile's own size, and the very copy
+          // the lightbox shows, so that it opens with the photo already there.
           child: CachedNetworkImage(
             imageUrl: url,
             fit: BoxFit.cover,
@@ -921,7 +926,7 @@ class _CreditRow extends StatelessWidget {
               clipBehavior: Clip.antiAlias,
               child: m.poster('w92') == null
                   ? const Icon(Icons.movie_outlined, size: 14, color: VyseColors.textFaint)
-                  : CachedNetworkImage(imageUrl: m.poster('w92')!, fit: BoxFit.cover, placeholder: (_, _) => const SizedBox()),
+                  : CachedNetworkImage(imageUrl: m.poster('w92')!, fit: BoxFit.cover, memCacheWidth: decodeWidth(context, 34), placeholder: (_, _) => const SizedBox()),
             ),
             const SizedBox(width: 14),
             Expanded(

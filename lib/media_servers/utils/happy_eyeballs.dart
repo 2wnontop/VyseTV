@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import '../../data/net.dart' show EncryptedDns;
 import 'certificate_trust.dart';
 
 /// Resolves A and AAAA independently so a slow DNS family cannot hold up a
@@ -20,7 +21,34 @@ Future<ConnectionTask<Socket>> happyEyeballsConnectionFactory(Uri url, String? p
   // WebSocket.connect supplies port 0 when a ws/wss URL omits its port.
   // Match HttpClient's default-port substitution for direct connections.
   final port = url.port == 0 ? (secure ? HttpClient.defaultHttpsPort : HttpClient.defaultHttpPort) : url.port;
+  // VyseTV: Settings > Playback > Network > Encrypted DNS (data/net.dart), read at each connection
+  if (EncryptedDns.on) return Future.value(_encryptedThenSystem(url.host, port, secure));
   return Future.value(startHappyEyeballsConnect(url.host, port, secure: secure));
+}
+
+/// VyseTV: with Encrypted DNS on, the race is run on the chosen server's addresses (the system's
+/// for a LAN name, a name the server has no answer for, or a server that can't be reached:
+/// [EncryptedDns.lookup]). When none of the server's addresses connects, it is run once more on
+/// the system's, for a home server whose name the network's own DNS answers differently (its
+/// LAN address) from the public one. Cancelling cancels whichever race is on.
+ConnectionTask<Socket> _encryptedThenSystem(String host, int port, bool secure) {
+  ConnectionTask<Socket>? now;
+  var cancelled = false;
+  Future<Socket> run() async {
+    final first = now = startHappyEyeballsConnect(host, port, secure: secure, lookup: EncryptedDns.lookup);
+    try {
+      return await first.socket;
+    } catch (_) {
+      if (cancelled || !EncryptedDns.answered(host)) rethrow;
+      final second = now = startHappyEyeballsConnect(host, port, secure: secure);
+      return second.socket;
+    }
+  }
+
+  return ConnectionTask.fromSocket(run(), () {
+    cancelled = true;
+    now?.cancel();
+  });
 }
 
 const Duration defaultAttemptDelay = Duration(milliseconds: 250);

@@ -10,6 +10,7 @@ import '../../data/catalog/meta_addons.dart';
 import '../../data/catalog/tmdb.dart';
 import '../../data/playback/watch_progress.dart';
 import '../../widgets/common.dart';
+import '../../widgets/section_chrome.dart' show NetImage;
 import '../../widgets/watched_marks.dart';
 import 'player_menus.dart';
 import 'player_page.dart' show PlayerEpisode;
@@ -714,7 +715,7 @@ class _UpNextCardState extends State<UpNextCard> with SingleTickerProviderStateM
                   height: stillW * 9 / 16,
                   child: Stack(fit: StackFit.expand, children: [
                     if (e.stillUrl() != null)
-                      CachedNetworkImage(imageUrl: e.stillUrl()!, fit: BoxFit.cover)
+                      CachedNetworkImage(imageUrl: e.stillUrl()!, fit: BoxFit.cover, memCacheWidth: NetImage.decodeWidthFor(context, stillW))
                     else
                       const ColoredBox(color: VyseColors.surfaceHi),
                     ColoredBox(color: Colors.black.withValues(alpha: hovered ? .2 : .35)),

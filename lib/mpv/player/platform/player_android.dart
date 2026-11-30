@@ -2,6 +2,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter/services.dart';
 
 import '../../../data/app_settings.dart';
+import '../../../data/net.dart' show EncryptedDns;
 import '../../support/audio_channel_limit.dart';
 import '../../support/player_settings.dart';
 import '../../models.dart';
@@ -26,6 +27,10 @@ class PlayerAndroid extends PlayerBase {
   /// Rides on `open` rather than a standalone call because it is per-item and
   /// must be known before the native side settles tunneling for that item.
   double? _contentFrameRate;
+
+  /// VyseTV: the app has a smaller quality of the next video to go to, should its picture be too
+  /// big for this device's decoder (set as `vyse-lower-quality`, rides on `open`).
+  bool _lowerQuality = false;
 
   /// The native plugin switched from ExoPlayer to its mpv fallback for this
   /// session. Sticky for the instance lifetime, mirroring the native flag
@@ -170,6 +175,7 @@ class PlayerAndroid extends PlayerBase {
       // VyseTV: how Media3 decodes video (Settings > Playback > Video decoding; said again at
       // each open, so a change applies from the next video)
       await _sayVideoDecoding();
+      await _sayDns();
 
       // Register property observers before flipping `initialized` so partial
       // failures don't leave us in a half-initialized state that the memoized
@@ -229,6 +235,7 @@ class PlayerAndroid extends PlayerBase {
     if (disposed) return;
     await _ensureInitialized();
     await _sayVideoDecoding();
+    await _sayDns();
     final startPosition = media.start ?? timelineOffset;
     final previousState = state;
     final previousPosition = currentPosition;
@@ -255,6 +262,7 @@ class PlayerAndroid extends PlayerBase {
         'autoPlay': play,
         'isLive': isLive,
         if (_contentFrameRate != null) 'contentFrameRate': _contentFrameRate,
+        if (_lowerQuality) 'lowerQuality': true,
         if (externalSubtitles != null && externalSubtitles.isNotEmpty)
           'externalSubtitles': externalSubtitles
               .where((s) => s.uri?.isNotEmpty == true)
@@ -368,6 +376,10 @@ class PlayerAndroid extends PlayerBase {
         break;
       case 'tunneled-playback':
         _tunnelingEnabled = value != 'no';
+        break;
+      // VyseTV: see _lowerQuality
+      case 'vyse-lower-quality':
+        _lowerQuality = value == 'yes';
         break;
       case 'content-frame-rate':
         final fps = double.tryParse(value);
@@ -587,6 +599,23 @@ class PlayerAndroid extends PlayerBase {
       _saidDecoding = mode;
     } catch (_) {
       // (an older plugin without it: it decodes as it always did)
+    }
+  }
+
+  // (the plugin's, like the plugin, is one for the app: it starts with none)
+  static String _saidDns = '';
+
+  /// Tells the plugin which DNS-over-HTTPS server Media3 looks a video's host up with ('': the
+  /// network's own DNS; Settings > Playback > Network > Encrypted DNS), when that changed since
+  /// it was last told. Said at each open, so a change applies from the next video.
+  Future<void> _sayDns() async {
+    final url = EncryptedDns.server?.toString() ?? '';
+    if (url == _saidDns || disposed) return;
+    try {
+      await invoke('setEncryptedDns', {'url': url});
+      _saidDns = url;
+    } catch (_) {
+      // (an older plugin without it: the network's DNS, as before)
     }
   }
 

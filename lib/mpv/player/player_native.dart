@@ -339,6 +339,10 @@ class PlayerNative extends PlayerBase {
         if (_hardwareDecoding) {
           await invoke('setProperty', {'name': 'hwdec', 'value': _hardwareDecoder});
         }
+        // VyseTV: the volume boost. The player's volume goes to 130% (100 is the sound as it
+        // is). mpv's own default is 130 too; said here so no build's default can stop it at
+        // 100. Direct invoke, as above.
+        await invoke('setProperty', {'name': 'volume-max', 'value': maxVolume.round().toString()});
       }
 
       if (_nativeCoreUnavailable) throw StateError('Player was disposed during initialization');
@@ -478,6 +482,13 @@ class PlayerNative extends PlayerBase {
     return playlistEntryId;
   }
 
+  /// VyseTV: a playlist served by the app's HLS relay on this device
+  /// (`http://127.0.0.1:<port>/hls/…`, lib/data/playback/stream_proxy.dart).
+  static bool _relayHls(String uri) {
+    final u = Uri.tryParse(uri);
+    return u != null && u.scheme == 'http' && u.host == '127.0.0.1' && u.path.startsWith('/hls/');
+  }
+
   /// Prepares the core for [media] and dispatches its `loadfile`, resolving
   /// with the playlist entry id mpv named. Throws when any step is rejected;
   /// nothing has replaced the outgoing file in that case.
@@ -569,6 +580,10 @@ class PlayerNative extends PlayerBase {
       // instead, the hold-back HLS asks of clients (RFC 8216 §6.3.3). A
       // runtime write (Watch Together's host value) still overrides it.
       if (isLive) ...const ['cache-pause-initial=yes', 'cache-pause-wait=6'],
+      // VyseTV: a film's stream through the app's relay (StreamProxy): a piece that fails to
+      // open is asked for again, up to three times, where FFmpeg's default skips it. (A piece
+      // that breaks off once it is coming is carried on by the relay itself.)
+      if (!isLive && _relayHls(uri)) 'demuxer-lavf-o-append=seg_max_retry=3',
     ];
     // Always the 4-argument form (`loadfile <url> replace <index> <options>`),
     // which needs mpv >= 0.38: 0.37 has no index parameter and rejects the
@@ -863,8 +878,9 @@ class PlayerNative extends PlayerBase {
   @override
   Future<void> setVolume(double volume) async {
     if (_nativeCoreUnavailable) return;
-    await setProperty('volume', volume.toString());
-    if (!_nativeCoreUnavailable) setVolumeState(volume);
+    final level = volume.clamp(0.0, maxVolume); // (mpv refuses a volume past its volume-max)
+    await setProperty('volume', level.toString());
+    if (!_nativeCoreUnavailable) setVolumeState(level);
   }
 
   @override

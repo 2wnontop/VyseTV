@@ -183,9 +183,18 @@ class FilmSession {
     }();
   }
 
-  /// It was picked for you and never got going.
-  void giveUp(FilmLink l) {
+  /// It was picked for you and never got going. [wholeSource]: and the rest of its source's
+  /// links are not tried either (a server that kept saying it is busy limits a client, not a
+  /// link: 111477's other links are refused the same way).
+  void giveUp(FilmLink l, {bool wholeSource = false}) {
     l.state = FilmState.dead;
+    if (wholeSource) {
+      for (final s in sources.where((s) => s.source == l.source)) {
+        for (final other in s.links) {
+          if (other.state != FilmState.ready || other.stream == null) other.state = FilmState.dead;
+        }
+      }
+    }
     _changed();
   }
 
@@ -268,12 +277,50 @@ Future<bool> _hlsAnswers(String url, Map<String, String> h) async {
   return piece != null && await _answers('${base.resolve(piece)}', h);
 }
 
-/// The first bytes of [url] come back (only the status is read; the rest is dropped).
+/// The first bytes of [url] come back. A server that says it is busy (429, "too many requests")
+/// counts as one that answers: the file is there, and the player waits as long as it asks (on
+/// Android's Media3, ServerBusyPolicy) instead of the link being called dead and the next one of
+/// the same server asked straight after, inside the same limit (111477's).
+///
+/// The answer is read to its end, at most [_probeBytes] of it, rather than dropped unread: a
+/// request cut off in the middle can leave a server that counts open downloads counting it.
 Future<bool> _answers(String url, Map<String, String> h) async {
   final rq = http.Request('GET', Uri.parse(url))..headers.addAll({...h, 'Range': 'bytes=0-1023'});
   final res = await netClient.send(rq).timeout(_probeTimeout);
-  unawaited(res.stream.listen(null).cancel());
-  return res.statusCode == 200 || res.statusCode == 206;
+  await _drain(res.stream);
+  return res.statusCode == 200 || res.statusCode == 206 || res.statusCode == 429;
+}
+
+/// The most of a probe's answer that is read: a host that sends the whole file for a range
+/// stops being read after this.
+const _probeBytes = 64 * 1024;
+
+/// Reads [body] to its end, or until [_probeBytes] or the probe's time is up, then lets it go.
+Future<void> _drain(Stream<List<int>> body) async {
+  final done = Completer<void>();
+  var got = 0;
+  late final StreamSubscription<List<int>> sub;
+  sub = body.listen(
+    (chunk) {
+      got += chunk.length;
+      if (got >= _probeBytes && !done.isCompleted) {
+        done.complete();
+        unawaited(sub.cancel());
+      }
+    },
+    onError: (Object _) {
+      if (!done.isCompleted) done.complete();
+    },
+    onDone: () {
+      if (!done.isCompleted) done.complete();
+    },
+    cancelOnError: true,
+  );
+  try {
+    await done.future.timeout(_probeTimeout);
+  } on TimeoutException {
+    unawaited(sub.cancel());
+  }
 }
 
 Map<String, String> _withAgent(Map<String, String> h) =>
@@ -310,5 +357,6 @@ StreamSource _toSource(FoundStream f, String name) {
     hls: hls,
     qualities: f.qualities,
     playsUrlFirst: f.qualities.isNotEmpty,
+    subtitles: f.subtitles,
   );
 }

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vyse_tv/data/sources/film_sources/common.dart';
 import 'package:vyse_tv/data/sources/film_sources/film_sources.dart';
 import 'package:vyse_tv/data/sources/film_sources/source_settings.dart';
+import 'package:vyse_tv/screens/player/player_chrome.dart';
 import 'package:vyse_tv/screens/player/player_page.dart';
 
 import 'harness.dart';
@@ -74,11 +75,69 @@ void main() {
     expect(seeks(), [110.0]);
     expect(find.text('+10s'), findsOneWidget);
     await tap(t, .75);
-    expect(seeks(), [110.0, 120.0]);
+    expect(seeks(), [110.0], reason: 'a tap while the seek before is still on its way only moves the target');
     expect(find.text('+20s'), findsOneWidget);
     expect(find.byTooltip('Lock').hitTestable(), findsNothing, reason: 'the controls stay as they were: hidden');
+    await Bed.videoEvent(t, 'playback-restart'); // (mpv showed its first frame at 110 s)
     await t.pump(const Duration(seconds: 1));
+    expect(seeks(), [110.0, 120.0], reason: 'once the taps pause, mpv gets where they ended');
     expect(find.text('+20s'), findsNothing, reason: 'the note goes once the taps stop');
+    await leave(t);
+  }, variant: phone);
+
+  testWidgets('ten quick taps: the first skips at once, the bar is at +100 s at once, and mpv gets one more seek, to where the taps ended', (t) async {
+    await playing(t);
+    await tap(t, .8); // (one tap only shows the controls)
+    for (var i = 0; i < 10; i++) {
+      await tap(t, .8);
+    }
+    expect(seeks(), [110.0], reason: 'one seek in flight: the nine taps after the first only move the target');
+    expect(find.text('+100s'), findsOneWidget);
+    expect(t.widget<PlayerRail>(find.byType(PlayerRail)).position.value, const Duration(seconds: 200), reason: 'the bar shows where the taps are, at once');
+    await t.pump(const Duration(seconds: 1));
+    expect(seeks(), [110.0], reason: 'the first has not shown a frame yet: the next waits for it (or 3 s)');
+    await Bed.videoEvent(t, 'playback-restart');
+    await t.pump(const Duration(milliseconds: 50));
+    expect(seeks(), [110.0, 200.0], reason: 'one seek, to the summed target');
+    await Bed.videoEvent(t, 'playback-restart');
+    await t.pump(const Duration(seconds: 4));
+    expect(seeks(), [110.0, 200.0], reason: 'and nothing after it');
+    await leave(t);
+  }, variant: phone);
+
+  testWidgets('a seek whose picture does not come back: sought again just before the spot after 5 s, then opened again there', (t) async {
+    await playing(t);
+    await tap(t, .8);
+    await tap(t, .8);
+    expect(seeks(), [110.0]);
+    // mpv plays on, not loading, with the video there in its cache past the spot, and shows nothing
+    await Bed.videoProperty(t, 'demuxer-cache-state', '{"cache-end": 140.0, "seekable-ranges": [{"start": 100.0, "end": 140.0}]}');
+    final opens = Bed.videoCalls.where((c) => c.contains('loadfile')).length;
+    await t.pump(const Duration(seconds: 3));
+    expect(seeks(), [110.0], reason: 'not yet: a picture may take a moment after a seek');
+    await t.pump(const Duration(seconds: 3));
+    expect(seeks(), [110.0, 109.75], reason: 'sought again, a little before the spot (a fresh flush of the decoder)');
+    await t.pump(const Duration(seconds: 6));
+    expect(Bed.videoCalls.where((c) => c.contains('loadfile')).length, greaterThan(opens), reason: 'still nothing: opened again there (a new decoder)');
+    final calls = Bed.videoCalls.length;
+    await Bed.videoEvent(t, 'playback-restart');
+    await t.pump(const Duration(seconds: 12));
+    expect(seeks().where((s) => s < 110), [109.75], reason: 'the picture is back: nothing more is done');
+    expect(Bed.videoCalls.skip(calls).where((c) => c.contains('loadfile')), isEmpty);
+    await leave(t);
+  }, variant: phone);
+
+  testWidgets('while mpv loads after a seek (paused for its cache, or the video not there yet) the picture is not taken for stuck', (t) async {
+    await playing(t);
+    await tap(t, .8);
+    await tap(t, .8);
+    final opens = Bed.videoCalls.where((c) => c.contains('loadfile')).length;
+    await Bed.videoProperty(t, 'paused-for-cache', true);
+    await t.pump(const Duration(seconds: 12));
+    await Bed.videoProperty(t, 'paused-for-cache', false);
+    await t.pump(const Duration(seconds: 12)); // (nothing in the cache past the spot)
+    expect(seeks(), [110.0]);
+    expect(Bed.videoCalls.where((c) => c.contains('loadfile')).length, opens);
     await leave(t);
   }, variant: phone);
 

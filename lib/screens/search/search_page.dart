@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/baked_gradient.dart';
 import '../../core/layout.dart';
 import '../../core/nav.dart';
 import '../../core/theme.dart';
@@ -17,6 +18,7 @@ import '../../widgets/common.dart';
 import '../../widgets/voice_search.dart';
 import '../../widgets/media_rows.dart';
 import '../../widgets/page_scrollbar.dart';
+import '../../widgets/section_chrome.dart' show NetImage;
 import '../../data/trackers/tracker_hub.dart';
 import 'open_link.dart';
 import '../home/addon_home.dart' show AddonGenreGrid, NoMetadata, afterBuild;
@@ -291,11 +293,12 @@ class _Glow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Lean.weak
       ? const SizedBox.shrink()
-      : IgnorePointer(
-        child: Container(
+      : const IgnorePointer(
+        child: SizedBox(
           width: 900,
           height: 520,
-          decoration: const BoxDecoration(
+          // (on a TV from a picture of itself: core/baked_gradient.dart)
+          child: GradientBox(
             gradient: RadialGradient(
               colors: [Color(0x26FF8A1A), Color(0x127A5CFF), Color(0x0007080F)],
               stops: [0, .45, 1],
@@ -875,12 +878,15 @@ class _TopResult extends StatelessWidget {
               scale: hovered ? 1.04 : 1,
               duration: const Duration(milliseconds: 700),
               curve: Curves.easeOutCubic,
-              child: CachedNetworkImage(
-                imageUrl: media.backdrop()!,
-                fit: BoxFit.cover,
-                alignment: const Alignment(.5, -.3),
-                fadeInDuration: const Duration(milliseconds: 400),
-                placeholder: (_, _) => const ColoredBox(color: VyseColors.surface),
+              child: LayoutBuilder(
+                builder: (context, c) => CachedNetworkImage(
+                  imageUrl: media.backdrop()!,
+                  fit: BoxFit.cover,
+                  alignment: const Alignment(.5, -.3),
+                  memCacheWidth: NetImage.decodeWidthFor(context, coverWidth(c, 16 / 9), most: 3840),
+                  fadeInDuration: const Duration(milliseconds: 400),
+                  placeholder: (_, _) => const ColoredBox(color: VyseColors.surface),
+                ),
               ),
             ),
             const DecoratedBox(
@@ -905,7 +911,7 @@ class _TopResult extends StatelessWidget {
                         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .5), blurRadius: 20, offset: const Offset(0, 8))],
                       ),
                       clipBehavior: Clip.antiAlias,
-                      child: CachedNetworkImage(imageUrl: media.poster()!, fit: BoxFit.cover),
+                      child: CachedNetworkImage(imageUrl: media.poster()!, fit: BoxFit.cover, memCacheWidth: NetImage.note(media.poster()!, decodeWidth(context, 140))),
                     ),
                   ),
                   const SizedBox(width: 24),
@@ -1072,7 +1078,12 @@ class _PersonTile extends StatelessWidget {
                   ? const Icon(Icons.person_rounded, color: VyseColors.textFaint, size: 36)
                   : Hero(
                       tag: _tag,
-                      child: CachedNetworkImage(imageUrl: person.photo!, fit: BoxFit.cover, placeholder: (_, _) => const SizedBox()),
+                      child: CachedNetworkImage(
+                        imageUrl: person.photo!,
+                        fit: BoxFit.cover,
+                        memCacheWidth: NetImage.note(person.photo!, decodeWidth(context, 88)),
+                        placeholder: (_, _) => const SizedBox(),
+                      ),
                     ),
             ),
           ),

@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/baked_gradient.dart';
 import '../../core/layout.dart';
 import '../../core/theme.dart';
 import '../../data/catalog/tmdb.dart';
@@ -10,7 +11,7 @@ import '../player/player_page.dart';
 import '../../dpad/dpad_reveal.dart';
 import '../../dpad/dpad_traversal.dart';
 import '../../widgets/common.dart';
-import '../../widgets/media_rows.dart' show CardName, ShelfHeader;
+import '../../widgets/media_rows.dart' show CardName, ShelfHeader, coverWidth, decodeWidth;
 import '../../widgets/watched_marks.dart';
 import 'up_next.dart';
 
@@ -251,10 +252,12 @@ class _ResumeCardState extends State<_ResumeCard> {
     final left = next != null ? 'Up next' : _left(e.left);
     // the poster; a wide card's backdrop (anime without a banner: their cover)
     final art = widget.poster ? (e.media.poster() ?? e.media.backdrop('w780')) : (e.media.backdrop('w780') ?? (e.media.anime ? e.media.poster() : null));
-    return _card(context, e, sub: sub, left: left, art: art, fraction: fraction);
+    // (a poster card with the backdrop instead: decoded wide enough to fill the card's height)
+    final wideArt = widget.poster && e.media.poster() == null;
+    return _card(context, e, sub: sub, left: left, art: art, wideArt: wideArt, fraction: fraction);
   }
 
-  Widget _card(BuildContext context, WatchEntry e, {required String sub, required String left, required String? art, required double fraction}) {
+  Widget _card(BuildContext context, WatchEntry e, {required String sub, required String left, required String? art, required double fraction, bool wideArt = false}) {
     final phone = widget.phone;
     final poster = widget.poster;
     // (part of what is pressed, outside the card's outline)
@@ -292,25 +295,27 @@ class _ResumeCardState extends State<_ResumeCard> {
                 scale: hovered ? 1.06 : 1,
                 duration: const Duration(milliseconds: 600),
                 curve: Curves.easeOutCubic,
+                // (decoded at the size it is drawn, not the file's: an addon's backdrop can be 1080p)
                 child: art == null
                     ? const ColoredBox(color: VyseColors.surface)
-                    : CachedNetworkImage(
-                        imageUrl: art,
-                        fit: BoxFit.cover,
-                        fadeInDuration: const Duration(milliseconds: 300),
-                        placeholder: (_, _) => const ColoredBox(color: VyseColors.surface),
-                        errorWidget: (_, _, _) => const ColoredBox(color: VyseColors.surface),
+                    : LayoutBuilder(
+                        builder: (context, c) => CachedNetworkImage(
+                          imageUrl: art,
+                          fit: BoxFit.cover,
+                          memCacheWidth: decodeWidth(context, coverWidth(c, wideArt ? 16 / 9 : 0)),
+                          fadeInDuration: const Duration(milliseconds: 300),
+                          placeholder: (_, _) => const ColoredBox(color: VyseColors.surface),
+                          errorWidget: (_, _, _) => const ColoredBox(color: VyseColors.surface),
+                        ),
                       ),
               ),
-              // shade for the text
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.bottomCenter,
-                    end: Alignment.topCenter,
-                    colors: [Color(0xF2000000), Color(0x99000000), Color(0x00000000)],
-                    stops: [0, .38, .75],
-                  ),
+              // shade for the text (on a TV from a strip of itself, core/baked_gradient.dart)
+              const GradientBox(
+                gradient: LinearGradient(
+                  begin: Alignment.bottomCenter,
+                  end: Alignment.topCenter,
+                  colors: [Color(0xF2000000), Color(0x99000000), Color(0x00000000)],
+                  stops: [0, .38, .75],
                 ),
               ),
               // where you are, on a poster (its own art has the title)
@@ -353,6 +358,8 @@ class _ResumeCardState extends State<_ResumeCard> {
                               imageUrl: snap.data!,
                               fit: BoxFit.contain,
                               alignment: Alignment.bottomLeft,
+                              // (never drawn wider than its box: decoded at most that wide)
+                              memCacheWidth: decodeWidth(context, phone ? 130 : 170),
                               fadeInDuration: const Duration(milliseconds: 250),
                               errorWidget: (_, _, _) => Text(e.media.title, style: const TextStyle(fontWeight: FontWeight.w800)),
                             ),

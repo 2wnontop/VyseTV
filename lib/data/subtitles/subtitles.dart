@@ -6,9 +6,9 @@ import '../app_settings.dart';
 import 'codepages.dart';
 import '../net.dart';
 import '../catalog/tmdb.dart';
+import '../catalog/tmdb_key.dart';
 
 const _ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const _tmdbKey = String.fromEnvironment('TMDB_API_KEY', defaultValue: 'b3556f3b206e16f82df4d1f6fd4545e6');
 
 class SubtitleTrack {
   const SubtitleTrack({
@@ -20,6 +20,7 @@ class SubtitleTrack {
     required this.url,
     this.format = 'srt',
     this.translated = false,
+    this.headers = const {},
   });
   final String id;
   final String provider;
@@ -33,6 +34,10 @@ class SubtitleTrack {
 
   /// Machine translated on demand (SubtitleCat), not a real file in this language.
   final bool translated;
+
+  /// What the file's host wants asked with it (a Cinejoy server's captions: its Referer and
+  /// Origin; without them they answer 404). Empty for most.
+  final Map<String, String> headers;
 
   bool get hearingImpaired => RegExp(r'\b(sdh|hi|cc|hearing)\b', caseSensitive: false).hasMatch(release);
 }
@@ -81,7 +86,7 @@ Future<List<SubtitleTrack>> fetchSubtitles(Media media, {int? season, int? episo
 Future<String> fetchSubtitleContent(SubtitleTrack track) async {
   final mark = track.url.indexOf('#tl=');
   final url = mark < 0 ? track.url : track.url.substring(0, mark);
-  final text = _decode(await _download(url), track.lang);
+  final text = _decode(await _download(url, track.headers), track.lang);
   if (mark < 0) return text;
   return _translateSrt(text, Uri.decodeComponent(track.url.substring(mark + 4)));
 }
@@ -89,18 +94,18 @@ Future<String> fetchSubtitleContent(SubtitleTrack track) async {
 /// A subtitle file's bytes. Cinejoy's relay asks for names with a "+" in them unescaped, which
 /// the file's host reads as a space (One Piece's are like that): when the relay can't get a
 /// file, it's fetched from its host directly.
-Future<List<int>> _download(String url) async {
+Future<List<int>> _download(String url, [Map<String, String> headers = const {}]) async {
   try {
-    return await _get(url);
+    return await _get(url, headers);
   } catch (_) {
     final origin = cinejoyOrigin(url);
     if (origin == null) rethrow;
-    return _get(origin);
+    return _get(origin, headers);
   }
 }
 
-Future<List<int>> _get(String url) async {
-  final r = await netClient.get(Uri.parse(url), headers: {'User-Agent': _ua}).timeout(const Duration(seconds: 10));
+Future<List<int>> _get(String url, [Map<String, String> headers = const {}]) async {
+  final r = await netClient.get(Uri.parse(url), headers: {'User-Agent': _ua, ...headers}).timeout(const Duration(seconds: 10));
   if (r.statusCode != 200) throw http.ClientException('HTTP ${r.statusCode}', Uri.parse(url));
   return r.bodyBytes;
 }
@@ -154,9 +159,7 @@ class _Query {
   late final Future<({String title, String year, String imdb})?> details = () async {
     try {
       final type = isTv ? 'tv' : 'movie';
-      final r = await http
-          .get(Uri.parse('https://api.themoviedb.org/3/$type/$id?api_key=$_tmdbKey&append_to_response=external_ids'))
-          .timeout(const Duration(seconds: 5));
+      final r = await TmdbKey.get('/$type/$id', query: {'append_to_response': 'external_ids'}, timeout: const Duration(seconds: 5));
       if (r.statusCode != 200) return null;
       final d = json.decode(r.body) as Map<String, dynamic>;
       return (
@@ -249,10 +252,29 @@ Future<List<SubtitleTrack>> _cinejoy(_Query q) async {
 
 /// A subtitle file that came with a stream (anime sources), its language read from [rawLang]
 /// ("English", "en", "Portuguese - Brazil"…).
-SubtitleTrack subtitleTrack(String id, String provider, String rawLang, String url, {String release = '', String format = 'srt'}) =>
-    _track(id, provider, rawLang, url, release: release, format: format);
+SubtitleTrack subtitleTrack(String id, String provider, String rawLang, String url, {String release = '', String format = 'srt', Map<String, String> headers = const {}}) =>
+    _track(id, provider, rawLang, url, release: release, format: format, headers: headers);
 
-SubtitleTrack _track(String id, String provider, String rawLang, String url, {String release = '', String format = 'srt', bool translated = false}) {
+/// What the id of a subtitle file that came with the link playing starts with (a film source's
+/// own captions, [streamSubtitle]): the player lists them first, and only while that link plays.
+const _streamId = 'stream-';
+
+/// A film source's own subtitle file for one of its links (a Cinejoy server's captions), asked
+/// with [headers]. [rawLang] as the source gives it; when it says nothing ("und"), the language
+/// is read from the file's name ("albanian.vtt").
+SubtitleTrack streamSubtitle(int n, String provider, String rawLang, String url, {String format = 'vtt', Map<String, String> headers = const {}}) {
+  var lang = rawLang.trim();
+  if (lang.isEmpty || lang.toLowerCase() == 'und') {
+    final name = Uri.tryParse(url)?.pathSegments.where((p) => p.isNotEmpty).lastOrNull ?? '';
+    lang = name.contains('.') ? name.substring(0, name.lastIndexOf('.')) : name;
+  }
+  return _track('$_streamId$n', provider, lang, url, format: format, headers: headers);
+}
+
+/// It came with the link playing ([streamSubtitle]).
+bool fromStream(SubtitleTrack t) => t.id.startsWith(_streamId);
+
+SubtitleTrack _track(String id, String provider, String rawLang, String url, {String release = '', String format = 'srt', bool translated = false, Map<String, String> headers = const {}}) {
   final l = _normLang(rawLang);
   return SubtitleTrack(
     id: id,
@@ -263,6 +285,7 @@ SubtitleTrack _track(String id, String provider, String rawLang, String url, {St
     url: url,
     format: format.toLowerCase(),
     translated: translated,
+    headers: headers,
   );
 }
 

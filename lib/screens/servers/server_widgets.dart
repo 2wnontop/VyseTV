@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +14,7 @@ import '../../media_servers/media/media_library.dart';
 import '../../media_servers/media/media_server_client.dart';
 import '../../widgets/common.dart';
 import '../../widgets/media_rows.dart' show OutlineCard;
+import '../../widgets/section_chrome.dart' show NetImage;
 import '../../widgets/service_logos.dart';
 import '../player/player_page.dart';
 
@@ -70,7 +72,13 @@ class ServerAvatar extends StatelessWidget {
       child: ClipOval(
         child: url == null || url!.isEmpty
             ? fallback
-            : CachedNetworkImage(imageUrl: url!, fit: BoxFit.cover, errorWidget: (_, _, _) => fallback, placeholder: (_, _) => fallback),
+            : CachedNetworkImage(
+                imageUrl: url!,
+                fit: BoxFit.cover,
+                memCacheWidth: NetImage.decodeWidthFor(context, size),
+                errorWidget: (_, _, _) => fallback,
+                placeholder: (_, _) => fallback,
+              ),
       ),
     );
   }
@@ -80,21 +88,30 @@ class ServerAvatar extends StatelessWidget {
 
 const cardRadius = 7.0;
 
-Widget serverImage(String? url, {Alignment alignment = Alignment.center, BoxFit fit = BoxFit.cover, IconData icon = Icons.movie_outlined}) =>
+/// [url] in its box, decoded at the size it is drawn: as wide as the box, or for a picture as
+/// wide as [aspect] (width over height) covering a taller box, as wide as that over its height.
+Widget serverImage(String? url, {Alignment alignment = Alignment.center, BoxFit fit = BoxFit.cover, IconData icon = Icons.movie_outlined, double aspect = 0}) =>
     url == null || url.isEmpty
         ? ColoredBox(
             color: VyseColors.surface,
             child: Center(child: Icon(icon, color: VyseColors.textFaint, size: 22)),
           )
-        : CachedNetworkImage(
-            imageUrl: url,
-            fit: fit,
-            alignment: alignment,
-            fadeInDuration: const Duration(milliseconds: 300),
-            placeholder: (_, _) => const ColoredBox(color: VyseColors.surface),
-            errorWidget: (_, _, _) => ColoredBox(
-              color: VyseColors.surface,
-              child: Center(child: Icon(icon, color: VyseColors.textFaint, size: 22)),
+        : LayoutBuilder(
+            builder: (context, c) => CachedNetworkImage(
+              imageUrl: url,
+              fit: fit,
+              alignment: alignment,
+              memCacheWidth: NetImage.decodeWidthFor(
+                context,
+                math.max(c.maxWidth, fit == BoxFit.cover && c.maxHeight.isFinite ? c.maxHeight * aspect : 0),
+                most: 3840,
+              ),
+              fadeInDuration: const Duration(milliseconds: 300),
+              placeholder: (_, _) => const ColoredBox(color: VyseColors.surface),
+              errorWidget: (_, _, _) => ColoredBox(
+                color: VyseColors.surface,
+                child: Center(child: Icon(icon, color: VyseColors.textFaint, size: 22)),
+              ),
             ),
           );
 

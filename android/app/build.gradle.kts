@@ -403,5 +403,9 @@ dependencies {
     implementation("androidx.media3:media3-common:$media3Version")
     implementation("androidx.media3:media3-datasource-cronet:$media3Version")
     implementation("org.chromium.net:cronet-embedded:143.7445.0")
+    // VyseTV: Settings > Playback > Network > Encrypted DNS (EncryptedDns.kt): Media3 fetches over
+    // OkHttp with a DNS-over-HTTPS lookup while it is on (Cronet can't be given a DNS server)
+    implementation("androidx.media3:media3-datasource-okhttp:$media3Version")
+    implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
     implementation(project(":libass"))
 }

@@ -1,12 +1,15 @@
 // Media3's hand-over to mpv as a setting (on unless turned off), the title page's Resume, and the
 // VyseTV source a title last played from asked first when you carry on.
 
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vyse_tv/data/app_settings.dart';
 import 'package:vyse_tv/data/catalog/tmdb.dart' show Media;
 import 'package:vyse_tv/data/phone_edit/phone_settings.dart';
 import 'package:vyse_tv/data/playback/player_engine.dart';
+import 'package:vyse_tv/data/playback/stream_proxy.dart';
 import 'package:vyse_tv/data/playback/watch_progress.dart';
 import 'package:vyse_tv/data/sources/film_sources/common.dart';
 import 'package:vyse_tv/data/sources/film_sources/film_sources.dart';
@@ -109,6 +112,46 @@ void main() {
       Bed.exoCalls.clear();
       await play(t);
       expect(told(), 'setAllowMpvFallback {allow: false}');
+      await Bed.closePlayer(t);
+      t.takeException();
+    }, variant: desktop);
+
+    // A server with no 1080p plays on Auto: Media3 takes its whole master and picks as it goes.
+    // Its plugin carried on with mpv on that same master, and FFmpeg opens and probes every
+    // quality in it before a frame. mpv gets one, as on the mpv engine (the master narrowed to it).
+    testWidgets('Media3 on Auto hands an HLS stream to mpv: mpv opens one quality of it', (t) async {
+      PlayerEngine.debugOffered = true;
+      Player.debugExoOnAnyPlatform = true;
+      AppSettings.playerEngine.set('');
+      const master = '#EXTM3U\n'
+          '#EXT-X-STREAM-INF:BANDWIDTH=16100000,RESOLUTION=3840x2160\nv2160.m3u8\n'
+          '#EXT-X-STREAM-INF:BANDWIDTH=3100000,RESOLUTION=1280x720\nv720.m3u8\n'
+          '#EXT-X-STREAM-INF:BANDWIDTH=1300000,RESOLUTION=852x480\nv480.m3u8\n';
+      const playlist = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg-1.ts\n#EXT-X-ENDLIST\n';
+      debugFilmSources = [
+        FilmSource(id: 'hls', name: 'Hls', note: '', scraper: (_) async => const [FoundStream(url: 'http://hls.test/master.m3u8')]),
+      ];
+      final files = Bed.http.route;
+      Bed.http.route = (method, uri) => uri.host == 'hls.test'
+          ? FakeReply(200, utf8.encode(uri.path.endsWith('master.m3u8') ? master : playlist), type: 'application/vnd.apple.mpegurl')
+          : files(method, uri);
+      // what the player was asked to open, as the address behind the relay
+      List<String> opened() => [
+        for (final c in Bed.exoCalls)
+          if (c.startsWith('open '))
+            if (RegExp(r'/hls/([\w-]+)\.m3u8').firstMatch(c) case final m?) utf8.decode(base64Url.decode(base64Url.normalize(m[1]!))) else c,
+      ];
+      // (the relay is one for the app, and its server's idle clock a real one: started out here)
+      await t.runAsync(() => StreamProxy.instance.wrap('http://hls.test/master.m3u8'));
+      Bed.exoCalls.clear();
+      await Bed.openPlayer(t);
+      await Bed.realIo(t, until: () => opened().isNotEmpty);
+      expect(opened(), ['http://hls.test/master.m3u8'], reason: 'Auto on Media3: the whole master');
+
+      await Bed.exoEvent(t, 'backend-switched', {'kind': 'video', 'reason': 'Video track present but no decoder available (video/dolby-vision)'});
+      await Bed.realIo(t, until: () => opened().length > 1);
+      expect(opened(), ['http://hls.test/master.m3u8', 'http://hls.test/master.m3u8#only=${Uri.encodeComponent('http://hls.test/v720.m3u8')}'],
+          reason: 'mpv opens the best at or below 1080p by itself, as it starts on the mpv engine');
       await Bed.closePlayer(t);
       t.takeException();
     }, variant: desktop);

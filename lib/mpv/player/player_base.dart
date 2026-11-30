@@ -1357,6 +1357,11 @@ abstract class PlayerBase with PlayerStreamControllersMixin, VyseExtrasMixin imp
   @override
   bool get mpvCore => true;
 
+  /// VyseTV (see Player.maxVolume): mpv goes to 130 (its `volume-max`); an engine with no mpv
+  /// doing the playing stops at 100.
+  @override
+  double get maxVolume => mpvCore ? 130 : 100;
+
   @override
   ({String kind, String reason})? get handOver => null;
 

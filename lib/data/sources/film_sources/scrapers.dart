@@ -10,6 +10,7 @@ import 'package:pointycastle/export.dart' as pc;
 
 import '../../net.dart';
 import '../../playback/stream_proxy.dart' show qualityLabel;
+import '../../subtitles/subtitles.dart' show SubtitleTrack, streamSubtitle;
 import 'common.dart';
 import 'febbox.dart';
 import 'film_sources.dart' show FilmSource;
@@ -28,7 +29,7 @@ const portedSources = [
   FilmSource(id: 'cno', name: 'CNO', note: 'Films and shows, up to 4K', scraper: cno), // cno.js
   FilmSource(id: 'vidup', name: 'VidUp', note: 'Films and shows, up to 4K', scraper: vidup), // vidup.js
   FilmSource(id: '111477', name: '111477', note: 'Films and shows, as very large files (often 4K remuxes)', scraper: s111477), // 111477.js
-  FilmSource(id: 'vidlink', name: 'VidLink', note: 'Films and shows, as video files up to 1080p', scraper: vidlink), // vidlink.js
+  FilmSource(id: 'vidlink', name: 'VidLink', note: 'Films and shows, as video files up to 4K', scraper: vidlink), // vidlink.js
   FilmSource(id: 'vidbolt', name: 'VidBolt', note: 'Films and shows', scraper: vidbolt), // vidbolt.js
   FilmSource(id: 'rivestream', name: 'RiveStream', note: 'Films and shows, with many mirrors', scraper: rivestream), // rivestream.js
   FilmSource(id: '3eyedraven', name: '3EyedRaven', note: 'Films and shows, 1080p', scraper: threeEyedRaven), // 3eyedraven.js
@@ -113,26 +114,57 @@ Future<List<FoundStream>> vidlink(FilmQuery q) async {
 
       final qualities = stream['qualities'];
       if (qualities is Map) {
-        final seenQ = <String>{};
-        for (final qKey in ['1080', '720', '480', '360', ...qualities.keys.map((k) => '$k')]) {
-          if (!seenQ.add(qKey)) continue;
-          final qData = qualities[qKey];
-          if (qData is! Map) continue;
-          final url = qData['url'];
-          if (url is! String || url.isEmpty || !seen.add(url)) continue;
-          // the CDN rejects browser User-Agents (428) and Referer (429); use a plain UA only
-          final hdrs = <String, String>{'User-Agent': 'libmpv'};
-          if (qData['headers'] is Map) {
-            for (final e in (qData['headers'] as Map).entries) { hdrs['${e.key}'] = '${e.value}'; }
-          }
-          out.add(FoundStream(url: url, server: 'VidLink ${qKey}p', quality: '${qKey}p', type: (qData['type'] as String?) ?? 'mp4', headers: hdrs));
-        }
+        final file = vidlinkFiles(qualities);
+        if (file != null && seen.add(file.url)) out.add(file);
       }
     }
     return out;
   } catch (_) {
     return const [];
   }
+}
+
+/// VidLink's video files for one title (its API's `stream.qualities`: a file per size, keyed
+/// '360', '480', '1080', '2160'…) as one link: the file it starts on, with every size in its
+/// Quality menu, best first (4K first when there is one), the way CNO's sizes are (cnoStream).
+///
+/// Each size used to be a link of its own, in the order 1080, 720, 480, 360 and then the rest,
+/// so 4K came last ("Link 4"), was never tried, and the Quality menu was empty (testers,
+/// 2026-11-29: "VidLink lists 1080p, 480p, 360p, then 4K"). It starts on 1080p when there is
+/// one, as before (a 4K file is H.264 at level 5.1, which not every TV decodes), else on the
+/// best below it, else the smallest. Null when there is no file.
+FoundStream? vidlinkFiles(Map<dynamic, dynamic> qualities) {
+  int size(String key) => key.toLowerCase() == '4k' ? 2160 : (int.tryParse(RegExp(r'\d+').firstMatch(key)?[0] ?? '') ?? 0);
+  final files = <({int size, String url, Map<String, String> headers, String type})>[];
+  final seenUrls = <String>{}, seenSizes = <int>{};
+  for (final e in qualities.entries) {
+    final key = '${e.key}';
+    final qData = e.value;
+    if (qData is! Map) continue;
+    final url = qData['url'];
+    final n = size(key);
+    if (url is! String || url.isEmpty || n <= 0 || !seenUrls.add(url) || !seenSizes.add(n)) continue;
+    // the CDN rejects browser User-Agents (428) and Referer (429); use a plain UA only
+    final hdrs = <String, String>{'User-Agent': 'libmpv'};
+    if (qData['headers'] is Map) {
+      for (final h in (qData['headers'] as Map).entries) {
+        hdrs['${h.key}'] = '${h.value}';
+      }
+    }
+    files.add((size: n, url: url, headers: hdrs, type: (qData['type'] as String?) ?? 'mp4'));
+  }
+  if (files.isEmpty) return null;
+  files.sort((a, b) => b.size - a.size);
+  String label(int n) => n >= 2160 ? '4K' : '${n}p';
+  final start = files.where((f) => f.size == 1080).firstOrNull ?? files.where((f) => f.size < 1080).firstOrNull ?? files.last;
+  return FoundStream(
+    url: start.url,
+    server: 'VidLink ${label(files.first.size)}',
+    quality: label(start.size),
+    type: start.type,
+    headers: start.headers,
+    qualities: files.length > 1 ? [for (final f in files) (label: label(f.size), url: f.url)] : const [],
+  );
 }
 
 /// vidbolt.js
@@ -706,7 +738,7 @@ Future<List<FoundStream>> castle(FilmQuery q) async {
   final tv = q.season != null && q.season != 0 && q.episode != null && q.episode != 0;
   final season = q.season ?? 0, episode = q.episode ?? 0;
   try {
-    final tmdb = json.decode(await request('https://api.themoviedb.org/3/${tv ? 'tv' : 'movie'}/${q.tmdbId}?api_key=$tmdbKey&append_to_response=external_ids'));
+    final tmdb = await tmdbJson('/${tv ? 'tv' : 'movie'}/${q.tmdbId}', query: {'append_to_response': 'external_ids'});
     final title = '${(tv ? tmdb['name'] : tmdb['title']) ?? ''}';
     final date = '${(tv ? tmdb['first_air_date'] : tmdb['release_date']) ?? ''}';
     final year = date.isNotEmpty ? int.tryParse(date.split('-').first) : null;
@@ -1140,7 +1172,7 @@ Future<List<FoundStream>> lookmovie(FilmQuery q) async {
   }
 
   try {
-    final tmdb = await fetchJson('https://api.themoviedb.org/3/${tv ? 'tv' : 'movie'}/${q.id}?api_key=$tmdbKey', timeout: const Duration(seconds: 3));
+    final tmdb = await tmdbJson('/${tv ? 'tv' : 'movie'}/${q.id}', timeout: const Duration(seconds: 3));
     final title = (firstTruthy([dig(tmdb, ['title']), dig(tmdb, ['name'])]) as String?) ?? '';
     final date = '${firstTruthy([dig(tmdb, ['first_air_date']), dig(tmdb, ['release_date'])]) ?? ''}';
     final year = date.length >= 4 ? date.substring(0, 4) : date;
@@ -3201,7 +3233,29 @@ Future<List<FoundStream>> _cjServer(FilmQuery q, TmdbMeta meta, String server, b
     final quality = best == 0
         ? (uhd ? '4K' : 'Auto')
         : (bestW >= 3800 || best >= 2160 ? '4K' : (best >= 1440 ? '1440p' : (best >= 1080 ? '1080p' : (best >= 720 ? '720p' : '${best}p'))));
-    out.add(FoundStream(url: playlist, server: 'Cinejoy $server', quality: quality, type: 'hls', headers: _cjHeaders));
+    out.add(FoundStream(url: playlist, server: 'Cinejoy $server', quality: quality, type: 'hls', headers: _cjHeaders, subtitles: cinejoyCaptions(item, server)));
+  }
+  return out;
+}
+
+/// A Cinejoy server's own subtitle files for one of its streams (its answer's `captions`, next to
+/// the `playlist`: each `{type, id, url, language}`), named after the server, asked with
+/// Cinejoy's Referer and Origin (Light's files answer 404 without them). They were never read:
+/// only the subtitle sites were offered, and a film whose first site file failed had none
+/// (testers: "Cinejoy sometimes has no subtitles").
+List<SubtitleTrack> cinejoyCaptions(dynamic item, String server) {
+  final captions = dig(item, ['captions']);
+  if (captions is! List) return const [];
+  const asked = {'Referer': 'https://cinejoy.pk/', 'Origin': 'https://cinejoy.pk'};
+  final out = <SubtitleTrack>[];
+  final seen = <String>{};
+  for (final c in captions) {
+    final url = dig(c, ['url']) ?? dig(c, ['file']);
+    if (url is! String || !url.startsWith('http') || !seen.add(url)) continue;
+    final lang = '${dig(c, ['language']) ?? dig(c, ['lang']) ?? dig(c, ['label']) ?? ''}';
+    final type = '${dig(c, ['type']) ?? ''}'.toLowerCase();
+    final format = type.contains('srt') || url.toLowerCase().split('?').first.endsWith('.srt') ? 'srt' : 'vtt';
+    out.add(streamSubtitle(out.length + 1, 'Cinejoy $server', lang, url, format: format, headers: asked));
   }
   return out;
 }

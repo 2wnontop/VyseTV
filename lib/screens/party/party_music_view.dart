@@ -11,6 +11,7 @@ import '../../core/lean.dart';
 import '../../data/party/watch_party.dart' show PartySong;
 import '../../dpad/dpad_seek.dart';
 import '../../widgets/common.dart';
+import '../../widgets/section_chrome.dart' show NetImage;
 import 'party_widgets.dart' show PartyAvatar;
 
 /// The room's music: the song's own colours fill the space, the cover breathes while it plays, and
@@ -434,7 +435,8 @@ class _CoverLightState extends State<CoverLight> {
     if (url.isEmpty || url == _loaded) return;
     _loaded = url;
     _stop();
-    final stream = CachedNetworkImageProvider(url).resolve(createLocalImageConfiguration(context));
+    // (a copy four times the light's size is all it is drawn from, not the cover's whole file)
+    final stream = ResizeImage(CachedNetworkImageProvider(url), width: _n * 4).resolve(createLocalImageConfiguration(context));
     final listener = ImageStreamListener((info, _) {
       _soften(info.image.clone(), url);
       info.dispose();
@@ -627,6 +629,7 @@ class _CoverState extends State<_Cover> with SingleTickerProviderStateMixin {
                       width: widget.size,
                       height: widget.size,
                       fit: BoxFit.cover,
+                      memCacheWidth: NetImage.decodeWidthFor(context, widget.size),
                       fadeInDuration: const Duration(milliseconds: 240),
                       errorWidget: (_, _, _) => const Center(child: Icon(Icons.music_note_rounded, size: 40, color: Color(0x66FFFFFF))),
                     ),

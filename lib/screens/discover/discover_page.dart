@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/baked_gradient.dart';
 import '../../core/format.dart';
 import '../../core/layout.dart';
 import '../../core/nav.dart';
@@ -14,6 +15,7 @@ import '../../dpad/dpad_traversal.dart' show DpadRail;
 import '../../widgets/common.dart';
 import '../../widgets/media_rows.dart';
 import '../../widgets/page_scrollbar.dart';
+import '../../widgets/section_chrome.dart' show NetImage;
 import '../home/addon_home.dart' show NoMetadata, afterBuild;
 
 /// Browse everything on TMDB: a filter column on the left, sort pills and an endless poster grid
@@ -340,11 +342,12 @@ class _Haze extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Lean.weak
       ? const SizedBox.shrink()
-      : IgnorePointer(
-        child: Container(
+      : const IgnorePointer(
+        child: SizedBox(
           width: 640,
           height: 640,
-          decoration: const BoxDecoration(
+          // (on a TV from a picture of itself: core/baked_gradient.dart)
+          child: GradientBox(
             shape: BoxShape.circle,
             gradient: RadialGradient(colors: [Color(0x1FFF8A1A), Color(0x0F7A5CFF), Color(0x0007080F)], stops: [0, .45, 1]),
           ),
@@ -662,24 +665,29 @@ class _DiscoverCard extends StatelessWidget {
       label: media.title,
       onTap: () => openDetails(context, media, heroTag: tag),
       builder: (hovered) => Stack(fit: StackFit.expand, children: [
-        Hero(
-          tag: tag,
-          child: media.poster() == null
-              ? Container(
-                  color: VyseColors.surfaceHi,
-                  padding: const EdgeInsets.all(12),
-                  alignment: Alignment.center,
-                  child: Text(media.title,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: VyseColors.textDim)),
-                )
-              : CachedNetworkImage(
-                  imageUrl: media.poster()!,
-                  fit: BoxFit.cover,
-                  fadeInDuration: const Duration(milliseconds: 300),
-                  placeholder: (_, _) => const ColoredBox(color: VyseColors.surface),
-                  errorWidget: (_, _, _) => const ColoredBox(color: VyseColors.surface),
-                ),
+        // Decoded at the card's size (an addon's poster can be 2000 pixels wide), worked out
+        // outside the Hero so that its flight back keeps this very copy.
+        LayoutBuilder(
+          builder: (context, c) => Hero(
+            tag: tag,
+            child: media.poster() == null
+                ? Container(
+                    color: VyseColors.surfaceHi,
+                    padding: const EdgeInsets.all(12),
+                    alignment: Alignment.center,
+                    child: Text(media.title,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: VyseColors.textDim)),
+                  )
+                : CachedNetworkImage(
+                    imageUrl: media.poster()!,
+                    fit: BoxFit.cover,
+                    memCacheWidth: NetImage.note(media.poster()!, decodeWidth(context, coverWidth(c))),
+                    fadeInDuration: const Duration(milliseconds: 300),
+                    placeholder: (_, _) => const ColoredBox(color: VyseColors.surface),
+                    errorWidget: (_, _, _) => const ColoredBox(color: VyseColors.surface),
+                  ),
+          ),
         ),
         AnimatedOpacity(
           opacity: hovered ? 1 : 0,
@@ -1483,7 +1491,7 @@ class _ProviderPickerState extends State<_ProviderPicker> {
                           duration: const Duration(milliseconds: 180),
                           child: p.logo == null
                               ? Center(child: Text(p.name.characters.first, style: const TextStyle(fontWeight: FontWeight.w800)))
-                              : CachedNetworkImage(imageUrl: p.logo!, fit: BoxFit.cover),
+                              : CachedNetworkImage(imageUrl: p.logo!, fit: BoxFit.cover, memCacheWidth: decodeWidth(context, 40)),
                         ),
                       ),
                       Positioned(

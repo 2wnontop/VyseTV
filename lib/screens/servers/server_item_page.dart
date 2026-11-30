@@ -198,7 +198,7 @@ class _ServerItemPageState extends State<ServerItemPage> {
                   duration: const Duration(milliseconds: 1800),
                   curve: Curves.easeOutCubic,
                   builder: (context, s, child) => Transform.scale(scale: s, child: child),
-                  child: serverImage(c.backdropOf(title), alignment: Alignment.topCenter),
+                  child: serverImage(c.backdropOf(title), alignment: Alignment.topCenter, aspect: 16 / 9),
                 ),
                 const DecoratedBox(
                   decoration: BoxDecoration(

@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:http/http.dart' as http;
+import '../../catalog/tmdb_key.dart';
 import '../../net.dart';
+import '../../subtitles/subtitles.dart' show SubtitleTrack;
 
 /// Shared pieces of the film/TV scrapers ported from the Vyla SDK (`src/utils/helpers.js`).
 /// Each scraper keeps its JS logic; these are the helpers they lean on.
@@ -17,9 +19,6 @@ const uaList = [
 final _rng = Random();
 String getUA() => uaList[_rng.nextInt(uaList.length)];
 const sdkUA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-
-/// VyseTV's own TMDB key (as in tmdb.dart and subtitles.dart), not the SDK's.
-const tmdbKey = String.fromEnvironment('TMDB_API_KEY', defaultValue: 'b3556f3b206e16f82df4d1f6fd4545e6');
 
 /// What to look up: a film, or one episode of a show, by TMDB id.
 class FilmQuery {
@@ -37,8 +36,21 @@ class FilmQuery {
 /// One stream a scraper found (the SDK's `allUrls` entries).
 class FoundStream {
   // ignore: prefer_initializing_formals
-  const FoundStream({required this.url, this.server = 'Server', this.quality = 'Auto', String? type, this.headers = const {}, this.label, this.audio, this.qualities = const []}) : _type = type;
+  const FoundStream({
+    required this.url,
+    this.server = 'Server',
+    this.quality = 'Auto',
+    String? type,
+    this.headers = const {},
+    this.label,
+    this.audio,
+    this.qualities = const [],
+    this.subtitles = const [],
+  }) : _type = type;
   final String url;
+
+  /// Subtitle files the server gives with this stream, made for it (a Cinejoy server's captions).
+  final List<SubtitleTrack> subtitles;
 
   /// The same stream in every size its server lists (this one among them), best first, when the
   /// server lists more than one. [url] is the one that plays unless another is picked.
@@ -165,6 +177,15 @@ Future<String> fetchText(String url, {String method = 'GET', Map<String, String>
 Future<dynamic> fetchJson(String url, {String method = 'GET', Map<String, String> headers = const {}, Object? body, Duration timeout = _defaultTimeout}) async =>
     json.decode(await fetchText(url, method: method, headers: headers, body: body, timeout: timeout));
 
+/// TMDB's v3 API at [path] ('/movie/5') with [query], as JSON: asked with VyseTV's TMDB key, or
+/// yours when you added one (tmdb_key.dart), not the SDK's. Throws on a non-2xx status, as
+/// fetchJson does.
+Future<dynamic> tmdbJson(String path, {Map<String, String> query = const {}, Duration timeout = _defaultTimeout}) async {
+  final r = await TmdbKey.get(path, query: query, timeout: timeout);
+  if (r.statusCode < 200 || r.statusCode >= 300) throw HttpError(r.statusCode, 'https://api.themoviedb.org/3$path');
+  return json.decode(utf8.decode(r.bodyBytes, allowMalformed: true));
+}
+
 /// A field of decoded JSON, or null when the shape isn't what was expected (JS's `a?.b?.c`).
 dynamic dig(dynamic v, List<Object> path) {
   for (final k in path) {
@@ -219,8 +240,7 @@ final _metaCache = <String, Future<TmdbMeta>>{};
 Future<TmdbMeta> getTmdbMetadata(String id, bool isTv) => _metaCache.putIfAbsent('$id-$isTv', () async {
       final type = isTv ? 'tv' : 'movie';
       try {
-        final r = await fetchRaw('https://api.themoviedb.org/3/$type/$id?api_key=$tmdbKey&append_to_response=external_ids,alternative_titles',
-            timeout: const Duration(seconds: 6));
+        final r = await TmdbKey.get('/$type/$id', query: {'append_to_response': 'external_ids,alternative_titles'}, timeout: const Duration(seconds: 6));
         if (r.statusCode != 200) return const TmdbMeta();
         final data = json.decode(r.body) as Map<String, dynamic>;
         final title = (firstTruthy([data['name'], data['title']]) ?? '') as String;

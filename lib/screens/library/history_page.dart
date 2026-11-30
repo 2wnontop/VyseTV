@@ -9,6 +9,7 @@ import '../../data/playback/watch_progress.dart';
 import '../../widgets/common.dart';
 import '../../widgets/voice_search.dart';
 import '../../widgets/page_scrollbar.dart';
+import '../../widgets/section_chrome.dart' show NetImage;
 import '../../data/trackers/tracker_hub.dart';
 import '../player/player_page.dart';
 
@@ -397,6 +398,7 @@ class _HistoryRow extends StatelessWidget {
                     : CachedNetworkImage(
                         imageUrl: m.poster()!,
                         fit: BoxFit.cover,
+                        memCacheWidth: NetImage.decodeWidthFor(context, thumbW),
                         fadeInDuration: const Duration(milliseconds: 250),
                         errorWidget: (_, _, _) => const ColoredBox(color: VyseColors.surface),
                       ),

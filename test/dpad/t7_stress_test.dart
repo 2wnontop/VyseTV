@@ -28,6 +28,10 @@ Future<int> _hold(WidgetTester t, LogicalKeyboardKey key, {int repeats = 200}) a
   look('after the press');
   for (var i = 0; i < repeats; i++) {
     await t.sendKeyRepeatEvent(key);
+    // Home builds its rows as they come into reach, and in the app a row gets its titles at once
+    // (the feed has them). In the bed they come on the real event loop only (see Bed.settle): a
+    // turn of it, so a row comes in as it would. The test clock does not move for it.
+    await t.runAsync(() => Future<void>.delayed(Duration.zero));
     await t.pump(const Duration(milliseconds: 33));
     look('at repeat $i of ${key.keyLabel}');
   }

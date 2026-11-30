@@ -14,7 +14,9 @@ import '../../data/sources/addons.dart' show Addon;
 import '../../data/sources/badges.dart' show SourceBadge;
 import '../../data/playback/intro_db.dart' show Segment;
 import '../../widgets/common.dart';
+import '../../widgets/section_chrome.dart' show NetImage;
 import 'sources_page.dart' show AddonLogo, BadgeRow;
+import 'volume_slider.dart';
 import '../../core/layout.dart';
 
 /// The player's controls, apart from the player itself: what's playing (bottom left), the seek
@@ -87,7 +89,8 @@ class NowPlaying extends StatelessWidget {
               : ConstrainedBox(
                   constraints: BoxConstraints(maxHeight: phone ? 40 : 62, maxWidth: phone ? 190 : 300),
                   child: Image(
-                    image: CachedNetworkImageProvider(snap.data!),
+                    // decoded as wide as the box's real pixels at most (a logo can be 2000 wide)
+                    image: ResizeImage.resizeIfNeeded(NetImage.decodeWidthFor(context, phone ? 190 : 300), null, CachedNetworkImageProvider(snap.data!)),
                     fit: BoxFit.contain,
                     alignment: Alignment.bottomLeft,
                     errorBuilder: (_, _, _) => name,
@@ -443,6 +446,7 @@ class PlayerDock extends StatelessWidget {
     this.onFullscreen,
     this.fullscreen = false,
     this.showVolume = true,
+    this.maxVolume = 100,
   });
   final bool paused;
 
@@ -450,6 +454,9 @@ class PlayerDock extends StatelessWidget {
   final bool showVolume;
   final int seekSeconds;
   final double volume;
+
+  /// The loudest the slider goes: 130 where the player can boost the sound (marked at 100%).
+  final double maxVolume;
   final bool subtitlesOn;
   final bool fullscreen;
   final VoidCallback onPause;
@@ -484,7 +491,7 @@ class PlayerDock extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  if (showVolume) _Volume(volume: volume, onVolume: onVolume, slider: mid),
+                  if (showVolume) _Volume(volume: volume, max: maxVolume, onVolume: onVolume, slider: mid),
                   const Spacer(),
                   _Capsule(
                     children: [
@@ -787,8 +794,9 @@ class _Tool extends StatelessWidget {
 }
 
 class _Volume extends StatelessWidget {
-  const _Volume({required this.volume, required this.onVolume, required this.slider});
+  const _Volume({required this.volume, required this.max, required this.onVolume, required this.slider});
   final double volume;
+  final double max;
   final ValueChanged<double> onVolume;
   final bool slider;
 
@@ -806,7 +814,8 @@ class _Volume extends StatelessWidget {
             child: Icon(
               v == 0 ? Icons.volume_off_rounded : (v < 50 ? Icons.volume_down_rounded : Icons.volume_up_rounded),
               size: 24,
-              color: hovered ? Colors.white : const Color(0xE6FFFFFF),
+              // above 100%, the speaker wears the accent: the sound is boosted
+              color: volumeBoosted(v) ? VyseColors.accent : (hovered ? Colors.white : const Color(0xE6FFFFFF)),
             ),
           ),
         ),
@@ -828,7 +837,7 @@ class _Volume extends StatelessWidget {
               // own volume keys.
               child: ExcludeFocus(
                 excluding: InputModeTracker.isKeyboardMode(context),
-                child: Slider(value: v.clamp(0, 100), max: 100, onChanged: onVolume),
+                child: VolumeSlider(volume: v, max: max, onChanged: onVolume),
               ),
             ),
           ),

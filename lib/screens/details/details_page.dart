@@ -29,6 +29,7 @@ import 'episode_explorer.dart';
 import '../../widgets/hero_carousel.dart' show backdropSize, screenDecodeWidth;
 import '../../widgets/media_rows.dart';
 import '../../widgets/page_scrollbar.dart';
+import '../../widgets/section_chrome.dart' show NetImage;
 import '../../widgets/watched_marks.dart';
 import '../../data/trackers/tracker_hub.dart';
 
@@ -372,10 +373,17 @@ class _Backdrop extends StatelessWidget {
               fadeInDuration: const Duration(milliseconds: 500),
               color: dim,
               colorBlendMode: BlendMode.srcOver,
-              // The home hero already cached the w1280 copy: show it while the big one loads.
+              // The home hero already cached the w1280 copy: show it while the big one loads
+              // (decoded as wide as the screen, as the hero has it).
               placeholder: (_, _) => media.backdrop() == null
                   ? const ColoredBox(color: bg)
-                  : Image(image: CachedNetworkImageProvider(media.backdrop()!), fit: BoxFit.cover, color: dim, colorBlendMode: BlendMode.srcOver),
+                  : Image(
+                      image: NetImage.decodedCopy(media.backdrop()!) ??
+                          ResizeImage(CachedNetworkImageProvider(media.backdrop()!), width: screenDecodeWidth(context)),
+                      fit: BoxFit.cover,
+                      color: dim,
+                      colorBlendMode: BlendMode.srcOver,
+                    ),
               errorWidget: (_, _, _) => const ColoredBox(color: bg),
             ),
           ),
@@ -463,9 +471,10 @@ class _Poster extends StatelessWidget {
           : CachedNetworkImage(
               imageUrl: media.poster('w500')!,
               fit: BoxFit.cover,
+              memCacheWidth: decodeWidth(context, width),
               fadeInDuration: Duration.zero,
               // The card's w342 copy is already cached: no blank frame during the flight.
-              placeholder: (_, _) => small == null ? const SizedBox() : Image(image: CachedNetworkImageProvider(small), fit: BoxFit.cover),
+              placeholder: (_, _) => small == null ? const SizedBox() : Image(image: NetImage.copyFor(context, small, width), fit: BoxFit.cover),
             ),
     );
     if (heroTag == null) return FadeSlideIn(offset: 14, child: poster);
@@ -1127,6 +1136,8 @@ class _CastTile extends StatelessWidget {
                       imageUrl: member.photo!,
                       fit: BoxFit.cover,
                       alignment: Alignment.topCenter,
+                      // (as wide as the tile is tall: a square photo, covering it, is drawn so)
+                      memCacheWidth: NetImage.note(member.photo!, decodeWidth(context, 140)),
                       fadeInDuration: const Duration(milliseconds: 250),
                       placeholder: (_, _) => const SizedBox(),
                     ),
@@ -1176,7 +1187,14 @@ class _VideoCard extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            CachedNetworkImage(imageUrl: video.thumbnail, fit: BoxFit.cover, placeholder: (_, _) => const SizedBox()),
+            LayoutBuilder(
+              builder: (context, c) => CachedNetworkImage(
+                imageUrl: video.thumbnail,
+                fit: BoxFit.cover,
+                memCacheWidth: decodeWidth(context, coverWidth(c, 16 / 9)),
+                placeholder: (_, _) => const SizedBox(),
+              ),
+            ),
             const DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(

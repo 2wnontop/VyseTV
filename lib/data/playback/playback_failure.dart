@@ -94,8 +94,8 @@ abstract final class PlaybackFailure {
     final status = RegExp(r'(?:http(?: error)?|response code:?)\s*(\d{3})').firstMatch(m)?[1];
     if (cause == 'server-http-404' || status == '404' || status == '410') return 'the server no longer has this file';
     if (status == '401' || status == '403') return 'the server refused it ($status)';
+    if (cause == 'server-http-429' || status == '429') return 'the server is busy and kept asking to wait (429)';
     if (cause == 'server-http-500' || cause == 'server-http-503' || (status != null && status.startsWith('5'))) return 'the server is not answering${status == null ? '' : ' ($status)'}';
-    if (status == '429') return 'the server says too many requests (429)';
     if (cause == 'player-init-failed') return 'the player could not start on this device';
     if (cause == 'audio-output-failed' || m.contains('audio output initialization failed')) return 'this device would not take the sound';
     if (m.contains('video track present but no decoder available')) {

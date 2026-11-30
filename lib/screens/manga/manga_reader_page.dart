@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/layout.dart';
 import '../../core/nav.dart';
 import '../../core/theme.dart';
+import '../../data/discord/discord_status.dart';
 import '../../data/manga/manga_library.dart';
 import '../../data/manga/plugin_comics.dart';
 import '../../models/manga/manga.dart';
@@ -54,7 +55,7 @@ Future<void> resumeReading(BuildContext context, MangaProgress p) async {
   try {
     final order = readingOrder(await chaptersOf(p.manga));
     if (!context.mounted || order.isEmpty) return;
-    await openReader(context, manga: p.manga, chapters: order, index: p.chapterIndex.clamp(0, order.length - 1), startPage: p.page);
+    await openReader(context, manga: p.manga, chapters: order, index: p.indexIn(order).clamp(0, order.length - 1), startPage: p.page);
   } catch (_) {
     if (context.mounted) showToast(context, const Text("Couldn't load this series"), icon: Icons.error_outline_rounded);
   }
@@ -62,8 +63,12 @@ Future<void> resumeReading(BuildContext context, MangaProgress p) async {
 
 /// Full-screen reader with two modes: one long vertical strip, or one page at a time that you
 /// flip. Tap to show / hide the bar (in page mode the left and right thirds flip).
-/// Keys: ← → the page before / after (past the last page, the next chapter), Space next,
-/// Enter changes the fit, M switches mode, Esc closes.
+/// Keys: ← → the page before / after (past the last page, the next chapter; before the first,
+/// the chapter before at its last page), Space next, Enter changes the fit, M switches mode, Esc
+/// closes.
+///
+/// Pages always run left to right, as the keys, the thirds and a swipe turn them: the next page
+/// is the one on the right, whatever way round the app's text runs.
 ///
 /// Only the pages near the screen are fetched and kept, each decoded at the size it is shown.
 /// (It used to lay out every page of a chapter at once, at full size: on a TV box that ran
@@ -271,6 +276,7 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
     _okHold?.cancel();
     _saveTimer?.cancel();
     _save();
+    DiscordStatus.reading.hide(this);
     _scroll.dispose();
     _pager?.dispose();
     for (final c in _pageScrolls.values) {
@@ -294,15 +300,25 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
     } catch (_) {}
   }
 
+  /// Which load is the latest: one overtaken (the chapter changed again while it came) leaves
+  /// the count, the page and the pager to the latest.
+  int _loads = 0;
+
   Future<List<String>> _load() async {
+    final load = ++_loads;
     _ratio.clear();
     _broken.clear();
     _placed = false;
-    final pages = await (MangaReaderPage.debugPages?.call(_chapter) ?? pagesOf(_chapter));
-    _count = pages.length;
-    _page = _start.clamp(0, math.max(0, pages.length - 1));
-    _pager?.dispose();
-    _pager = PageController(initialPage: _page);
+    final pages = pageOrder(await (MangaReaderPage.debugPages?.call(_chapter) ?? pagesOf(_chapter)));
+    if (!mounted || load != _loads) return pages;
+    // (the bar's count is the reader's own: built again, it says the page)
+    setState(() {
+      _count = pages.length;
+      // (below 0: the chapter was turned back into, and opens at its last page)
+      _page = _start < 0 ? math.max(0, pages.length - 1) : _start.clamp(0, math.max(0, pages.length - 1));
+      _pager?.dispose();
+      _pager = PageController(initialPage: _page);
+    });
     _save();
     return pages;
   }
@@ -313,7 +329,34 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
 
   // ───────── progress ─────────
 
-  void _save() => MangaHistory.save(widget.manga, _index, _page, widget.chapters).catchError((Object _) {});
+  void _save() {
+    MangaHistory.save(widget.manga, _index, _page, widget.chapters).catchError((Object _) {});
+    _discord();
+  }
+
+  // ───────── Discord ─────────
+
+  final _openedAt = DateTime.now();
+
+  /// Your Discord status, on a computer: the series, its chapter and the page (data/discord).
+  /// Never by name when it is tagged as adult.
+  void _discord() {
+    if (!DiscordStatus.here || !mounted) return;
+    final m = widget.manga;
+    final adult = m.tags.any((t) => RegExp(r'hentai|adult|smut|erotic|pornographic|18\+', caseSensitive: false).hasMatch(t));
+    DiscordStatus.reading.show(
+      this,
+      NowReading(
+        title: m.title,
+        image: discordImage(m.cover),
+        chapter: _chapter.label,
+        page: _count > 0 ? _page + 1 : 0,
+        pages: _count,
+        adult: adult,
+        since: _openedAt,
+      ),
+    );
+  }
 
   void _saveSoon() {
     _saveTimer?.cancel();
@@ -328,7 +371,9 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
 
   // ───────── navigation ─────────
 
-  void _go(int index) {
+  /// Opens chapter [index] at its first page; [atEnd], at its last (a page turned back from the
+  /// first page of the chapter after it).
+  void _go(int index, {bool atEnd = false}) {
     if (index < 0 || index >= widget.chapters.length) return;
     _saveTimer?.cancel();
     _save();
@@ -336,7 +381,7 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
     _pageScrolls.clear();
     setState(() {
       _index = index;
-      _start = 0;
+      _start = atEnd ? -1 : 0;
       _page = 0;
       _count = 0;
       _scrollFraction = 0;
@@ -411,12 +456,13 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
   /// [key]: from a key, not a tap (a held key's repeats turn pages but never the chapter).
   void _flip(int dir, {bool key = false}) {
     final pager = _pager;
-    if (pager == null || !pager.hasClients) return;
+    // (nothing while a chapter comes: [_count] is 0 then, and every turn read as past its end)
+    if (pager == null || !pager.hasClients || _count == 0) return;
     final held = key && _repeat;
     if (held && !_heldStepDue()) return;
     final target = (pager.page?.round() ?? _page) + dir;
     if (target < 0) {
-      if (_hasPrev && !held) _go(_index - 1);
+      if (_hasPrev && !held) _go(_index - 1, atEnd: true);
       return;
     }
     if (target > _count) {
@@ -455,7 +501,7 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
 
   /// Scroll mode, Left and Right: on to the next page's top; back to the top of this one, then
   /// to the one before. Right on the end card is the next chapter; Left at the top of the first
-  /// page the chapter before. (Turning pages tucks the bar away, either way.)
+  /// page the chapter before, at its last page. (Turning pages tucks the bar away, either way.)
   void _stepPage(int dir) {
     if (!_scroll.hasClients || _count == 0) return;
     if (_repeat && !_heldStepDue()) return;
@@ -473,7 +519,7 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
     final here = _offsetFor(cur);
     if (p.pixels > here + 4) return _glide(here);
     if (cur == 0) {
-      if (_hasPrev && !_repeat) _go(_index - 1);
+      if (_hasPrev && !_repeat) _go(_index - 1, atEnd: true);
       return;
     }
     _glide(_offsetFor(cur - 1));
@@ -628,7 +674,8 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
                         })),
                   );
                 }
-                if (!snap.hasData) {
+                // (and not the chapter before's pages, kept by the builder, while the next comes)
+                if (!snap.hasData || snap.connectionState != ConnectionState.done) {
                   return const Center(
                     child: SizedBox.square(dimension: 28, child: CircularProgressIndicator(strokeWidth: 2.4, color: VyseColors.accent)),
                   );
@@ -788,21 +835,26 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
               setState(() => _chrome = !_chrome);
             }
           },
-          child: PageView.builder(
-            key: ValueKey('paged/$_index'),
-            controller: _pager,
-            itemCount: pages.length + 1,
-            onPageChanged: (i) {
-              _setPage(math.min(i, _count - 1));
-              // Warm the next couple of pages so flipping never waits.
-              final box = Size(c.maxWidth, math.max(1, c.maxHeight - top - 16));
-              for (final j in [i + 1, i + 2]) {
-                if (j < pages.length) precacheImage(_pagedImage(pages[j], box), context).catchError((Object _) {});
-              }
-            },
-            itemBuilder: (context, i) => i == pages.length
-                ? Center(child: SizedBox(width: math.min(c.maxWidth, 520), child: _endCard()))
-                : _pagedPage(pages[i], i, c, top),
+          // Left to right always, as the thirds and the keys turn it (in a right-to-left
+          // Directionality a PageView runs the other way, and a swipe went against them).
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: PageView.builder(
+              key: ValueKey('paged/$_index'),
+              controller: _pager,
+              itemCount: pages.length + 1,
+              onPageChanged: (i) {
+                if (_count > 0) _setPage(math.min(i, _count - 1));
+                // Warm the next couple of pages so flipping never waits.
+                final box = Size(c.maxWidth, math.max(1, c.maxHeight - top - 16));
+                for (final j in [i + 1, i + 2]) {
+                  if (j < pages.length) precacheImage(_pagedImage(pages[j], box), context).catchError((Object _) {});
+                }
+              },
+              itemBuilder: (context, i) => i == pages.length
+                  ? Center(child: SizedBox(width: math.min(c.maxWidth, 520), child: _endCard()))
+                  : _pagedPage(pages[i], i, c, top),
+            ),
           ),
         ),
       );

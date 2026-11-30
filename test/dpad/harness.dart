@@ -44,6 +44,7 @@ import 'package:vyse_tv/dpad/dpad_root.dart';
 import 'package:vyse_tv/dpad/dpad_traversal.dart';
 import 'package:vyse_tv/dpad/focusable_wrapper.dart';
 import 'package:vyse_tv/dpad/input_mode_tracker.dart';
+import 'package:vyse_tv/screens/home/home_page.dart' show HomePage;
 import 'package:vyse_tv/screens/player/player_page.dart';
 import 'package:vyse_tv/screens/shell/shell.dart';
 
@@ -461,6 +462,11 @@ abstract final class Bed {
   static final chapters = <MangaChapter>[
     for (var i = 1; i <= 4; i++) MangaChapter(id: 'ch$i', rawName: 'Chapter $i', url: 'https://manga.example/series/0/chapter/$i'),
   ];
+
+  /// A made-up chapter called [name], numbered by its source ([number]) or not, as a source
+  /// hands one over (the built-in source numbers only those called "Chapter").
+  static MangaChapter chapter(String name, {double? number, String? title}) =>
+      MangaChapter(id: 'ch:$name', rawName: name, url: 'https://manga.example/series/0/${Uri.encodeComponent(name)}', number: number, name: title);
   static final bookChapters = <AudiobookChapter>[
     for (var i = 1; i <= 6; i++) AudiobookChapter(title: 'Chapter $i', url: 'https://books.example/0/chapter$i.mp3'),
   ];
@@ -697,6 +703,25 @@ abstract final class Bed {
   static String focused() {
     final node = FocusManager.instance.primaryFocus;
     return node != null && Dpad.isStop(node) ? describeStop(node).$2 : 'nothing';
+  }
+
+  /// Whether [f] is anywhere down Home, not only in sight. Home builds only the rows near the
+  /// screen, so a finder alone sees what is in sight: its list is gone through from the top a
+  /// screen at a time, then put back where it was. (A control with focus that scrolls out of
+  /// reach loses it: look before the remote moves on, or when it is done.)
+  static Future<bool> anywhereOnHome(WidgetTester t, Finder f) async {
+    final p = t.state<ScrollableState>(find.descendant(of: find.byType(HomePage), matching: find.byType(Scrollable)).first).position;
+    final was = p.pixels;
+    var found = false;
+    for (var at = 0.0; !found; at += p.viewportDimension * .8) {
+      p.jumpTo(at < p.maxScrollExtent ? at : p.maxScrollExtent);
+      await settle(t, rounds: 2);
+      found = f.evaluate().isNotEmpty;
+      if (p.pixels >= p.maxScrollExtent) break;
+    }
+    p.jumpTo(was < p.maxScrollExtent ? was : p.maxScrollExtent);
+    await settle(t, rounds: 2);
+    return found;
   }
 
   /// Whether the focused control is fully in view (rule R4).

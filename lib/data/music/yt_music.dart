@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../net.dart';
 
 /// YouTube Music's own web API (the one music.youtube.com uses), for everything you browse:
@@ -25,32 +27,56 @@ class YtMusic {
     return '1.${d.year}${two(d.month)}${two(d.day)}.01.00';
   }
 
+  /// Tests answer for YouTube Music here: the address asked and the JSON sent, to the status and
+  /// the JSON YouTube would give. Null: the network.
+  static Future<(int, String)> Function(Uri url, String body)? debugHttp;
+
   Future<Map<String, dynamic>> _post(String endpoint, Map<String, dynamic> body, {String query = ''}) async {
-    final res = await netClient
-        .post(
-          Uri.parse('$_base/$endpoint?prettyPrint=false$query'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Origin': 'https://music.youtube.com',
-            'Referer': 'https://music.youtube.com/',
-            'User-Agent': _ua,
-            'X-Youtube-Client-Name': '67',
-            'X-Youtube-Client-Version': _version,
-            'X-Goog-Visitor-Id': ?_visitor,
-          },
-          body: json.encode({
-            ...body,
-            'context': {
-              'client': {'clientName': 'WEB_REMIX', 'clientVersion': _version, 'hl': 'en', 'gl': 'US', 'visitorData': ?_visitor},
-              'user': <String, dynamic>{},
+    final url = Uri.parse('$_base/$endpoint?prettyPrint=false$query');
+    final payload = json.encode({
+      ...body,
+      'context': {
+        'client': {'clientName': 'WEB_REMIX', 'clientVersion': _version, 'hl': 'en', 'gl': 'US', 'visitorData': ?_visitor},
+        'user': <String, dynamic>{},
+      },
+    });
+    final int status;
+    final String text;
+    final hook = debugHttp;
+    if (hook != null) {
+      final r = await hook(url, payload);
+      status = r.$1;
+      text = r.$2;
+    } else {
+      final res = await netClient
+          .post(
+            url,
+            headers: {
+              'Content-Type': 'application/json',
+              'Origin': 'https://music.youtube.com',
+              'Referer': 'https://music.youtube.com/',
+              'User-Agent': _ua,
+              'X-Youtube-Client-Name': '67',
+              'X-Youtube-Client-Version': _version,
+              'X-Goog-Visitor-Id': ?_visitor,
             },
-          }),
-        )
-        .timeout(const Duration(seconds: 15));
-    if (res.statusCode != 200) throw YtMusicError('YouTube Music answered ${res.statusCode}');
-    final j = json.decode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+            body: payload,
+          )
+          .timeout(const Duration(seconds: 15));
+      status = res.statusCode;
+      text = utf8.decode(res.bodyBytes);
+    }
+    if (status != 200) throw YtMusicError('YouTube Music answered $status');
+    final j = json.decode(text) as Map<String, dynamic>;
     _visitor ??= _s(_dig(j, ['responseContext', 'visitorData']));
     return j;
+  }
+
+  /// Forgets every answer kept (tests).
+  @visibleForTesting
+  void debugForget() {
+    _cache.clear();
+    _visitor = null;
   }
 
   /// The same answer for a few minutes, so going back is instant.
@@ -301,9 +327,29 @@ class YtMusic {
   });
 
   /// A playlist and its songs (all of them, page by page, up to [limit]).
-  Future<YtPlaylist> playlist(String id, {int limit = 600}) => _cached('pl/$id', () async {
+  Future<YtPlaylist> playlist(String id, {int limit = 600}) => _cached('pl/$id', () => _readPlaylist(id, limit: limit));
+
+  /// The most songs YouTube lets a playlist hold.
+  static const maxPlaylistSongs = 5000;
+
+  /// Every song of a playlist, to keep it as one of yours (a playlist link pasted into Music's
+  /// search): page after page to the very end, a page that fails asked once more before giving
+  /// up, so what comes back is the whole list. [onPage] hears the songs so far after each page.
+  /// Never kept: asked again, it is read again.
+  ///
+  /// Throws [YtPlaylistUnavailable] for a private or missing playlist (YouTube answers both with
+  /// an empty page), and [YtMusicError] when YouTube can't be reached or stops answering.
+  Future<YtPlaylist> wholePlaylist(String id, {void Function(YtPlaylist sofar)? onPage}) =>
+      _readPlaylist(id, limit: maxPlaylistSongs, whole: true, onPage: onPage);
+
+  /// How long [wholePlaylist] waits before asking for a failed page again.
+  @visibleForTesting
+  static Duration retryAfter = const Duration(seconds: 1);
+
+  Future<YtPlaylist> _readPlaylist(String id, {required int limit, bool whole = false, void Function(YtPlaylist sofar)? onPage}) async {
     final browseId = id.startsWith('VL') ? id : 'VL$id';
     final j = await _browse(browseId);
+    if (whole && j['contents'] is! Map) throw YtPlaylistUnavailable();
     final tab = _dig(j, ['contents', 'twoColumnBrowseResultsRenderer', 'tabs', 0, 'tabRenderer', 'content', 'sectionListRenderer', 'contents', 0]);
     final h = _firstOf(tab, ['musicResponsiveHeaderRenderer', 'musicEditablePlaylistDetailHeaderRenderer']) ?? _firstOf(j['header'], ['musicDetailHeaderRenderer']);
     final head = h is Map && h['header'] is Map ? _firstOf(h['header'], ['musicResponsiveHeaderRenderer', 'musicDetailHeaderRenderer']) : h;
@@ -316,7 +362,19 @@ class YtMusic {
     final description = _text(_dig(head, ['description', 'musicDescriptionShelfRenderer', 'description'])) ?? '';
     final thumb = _thumb(_dig(head, ['thumbnail']));
     final shelf = _firstOf(_dig(j, ['contents', 'twoColumnBrowseResultsRenderer', 'secondaryContents', 'sectionListRenderer', 'contents', 0]), ['musicPlaylistShelfRenderer', 'musicShelfRenderer']);
+    if (whole && shelf == null && title.isEmpty) throw YtPlaylistUnavailable();
     final tracks = <YtItem>[];
+    final counted = _songCount(info) ?? _songCount(sub);
+    YtPlaylist made() => YtPlaylist(
+      id: browseId.substring(2),
+      title: title,
+      author: author,
+      thumb: thumb,
+      info: info.isNotEmpty ? info : sub,
+      description: description,
+      tracks: List.unmodifiable(tracks.length > limit ? tracks.take(limit) : tracks),
+      count: counted,
+    );
     String? token;
     void take(Object? contents) {
       token = null;
@@ -330,28 +388,45 @@ class YtMusic {
 
     take(_dig(shelf, ['contents']));
     token ??= _s(_dig(shelf, ['continuations', 0, 'nextContinuationData', 'continuation']));
+    onPage?.call(made());
+    final asked = <String>{};
+    var empty = 0;
     while (token != null && tracks.length < limit) {
+      final t = token!;
+      if (!asked.add(t)) break; // the same page handed back again
+      Map<String, dynamic> more;
       try {
-        final more = await _post('browse', {'continuation': token});
-        final items = _dig(more, ['onResponseReceivedActions', 0, 'appendContinuationItemsAction', 'continuationItems']) ??
-            _dig(more, ['continuationContents', 'musicPlaylistShelfContinuation', 'contents']);
-        final before = tracks.length;
-        take(items);
-        if (tracks.length == before) break;
-      } catch (_) {
-        break;
+        more = await _post('browse', {'continuation': t});
+      } catch (e) {
+        if (!whole) break;
+        await Future<void>.delayed(retryAfter);
+        try {
+          more = await _post('browse', {'continuation': t});
+        } catch (_) {
+          throw YtMusicError("Couldn't load every song (${tracks.length}${counted != null ? ' of $counted' : ''})");
+        }
       }
+      final items = _dig(more, ['onResponseReceivedActions', 0, 'appendContinuationItemsAction', 'continuationItems']) ??
+          _dig(more, ['continuationContents', 'musicPlaylistShelfContinuation', 'contents']);
+      final before = tracks.length;
+      take(items);
+      token ??= _s(_dig(more, ['continuationContents', 'musicPlaylistShelfContinuation', 'continuations', 0, 'nextContinuationData', 'continuation']));
+      if (tracks.length == before) {
+        // a page of songs no longer there (deleted or private videos) can still lead on
+        if (!whole || ++empty >= 3) break;
+      } else {
+        empty = 0;
+      }
+      onPage?.call(made());
     }
-    return YtPlaylist(
-      id: browseId.substring(2),
-      title: title,
-      author: author,
-      thumb: thumb,
-      info: info.isNotEmpty ? info : sub,
-      description: description,
-      tracks: tracks,
-    );
-  });
+    return made();
+  }
+
+  /// "182 tracks" (or songs, videos, episodes) in a playlist's line about itself.
+  static int? _songCount(String line) {
+    final m = RegExp(r'([\d][\d,.]*)\s+(?:songs?|tracks?|videos?|episodes?)\b', caseSensitive: false).firstMatch(line);
+    return m == null ? null : int.tryParse(m[1]!.replaceAll(RegExp(r'[,.]'), ''));
+  }
 
   /// What plays after [videoId]: a radio of songs like it (YouTube Music's own "up next").
   Future<List<YtItem>> radio(String videoId, {String? playlistId}) => _cached('r/$videoId/$playlistId', () async {
@@ -763,7 +838,7 @@ class YtAlbum {
 }
 
 class YtPlaylist {
-  const YtPlaylist({required this.id, required this.title, this.author = '', this.thumb, this.info = '', this.description = '', this.tracks = const []});
+  const YtPlaylist({required this.id, required this.title, this.author = '', this.thumb, this.info = '', this.description = '', this.tracks = const [], this.count});
   final String id;
   final String title;
   final String author;
@@ -771,6 +846,72 @@ class YtPlaylist {
   final String info;
   final String description;
   final List<YtItem> tracks;
+
+  /// How many songs YouTube says it has (its line about itself), when it says.
+  final int? count;
+}
+
+/// A playlist YouTube won't show without signing in (private, or someone's Liked music), or one
+/// that isn't there: YouTube answers both the same way.
+class YtPlaylistUnavailable extends YtMusicError {
+  YtPlaylistUnavailable() : super("This playlist is private or doesn't exist");
+}
+
+/// A YouTube or YouTube Music playlist named in what was typed or pasted: a link
+/// (music.youtube.com/playlist?list=…, youtube.com/playlist?list=…, a watch link or a youtu.be
+/// link with list=…, music.youtube.com/browse/VL…), or a playlist id on its own (PL…, OLAK5uy_…,
+/// RDCLAK5uy_…, any of them after VL). Ids lose their VL.
+class YtListLink {
+  const YtListLink(this.id, {this.bare = false});
+
+  /// The playlist's id, as in list=… (no VL).
+  final String id;
+
+  /// An id typed on its own rather than a link: if no playlist answers, it was a search after all.
+  final bool bare;
+
+  /// A mix YouTube makes as you listen (RD…, other than YouTube Music's own lists): no page of its
+  /// own to save.
+  bool get mix => id.startsWith('RD') && !id.startsWith('RDCLAK5uy_') && !id.startsWith('RDTMAK5uy_');
+
+  static final _idChars = RegExp(r'^[A-Za-z0-9_-]{2,}$');
+  static final _bareId = RegExp(r'^(?:VL)?(PL[A-Za-z0-9_-]{16,}|OLAK5uy_[A-Za-z0-9_-]{20,}|RD(?:CL|TM)AK5uy_[A-Za-z0-9_-]{20,})$');
+  static final _linkIn = RegExp(r'(?<![\w.-])(?:https?://)?(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be|youtube-nocookie\.com)/\S*', caseSensitive: false);
+
+  /// The playlist [text] names, or null when it names none (a search, or a link to one song).
+  static YtListLink? parse(String text) {
+    final t = text.trim();
+    if (t.isEmpty) return null;
+    final bare = _bareId.firstMatch(t);
+    if (bare != null) return YtListLink(bare[1]!, bare: true);
+    final found = _linkIn.firstMatch(t)?[0];
+    if (found == null) return null;
+    final uri = Uri.tryParse(found.contains('://') ? found : 'https://$found');
+    if (uri == null) return null;
+    final host = uri.host.toLowerCase();
+    bool on(String domain) => host == domain || host.endsWith('.$domain');
+    if (!on('youtube.com') && !on('youtu.be') && !on('youtube-nocookie.com')) return null;
+    String? id;
+    try {
+      id = uri.queryParameters['list'];
+    } catch (_) {
+      id = RegExp(r'[?&]list=([A-Za-z0-9_-]+)').firstMatch(found)?[1];
+    }
+    if (id == null || id.isEmpty) {
+      // music.youtube.com/browse/VLPL…
+      final segs = uri.pathSegments;
+      final at = segs.indexOf('browse');
+      if (at >= 0 && at + 1 < segs.length && segs[at + 1].startsWith('VL')) id = segs[at + 1];
+    }
+    if (id == null) return null;
+    if (id.startsWith('VL') && id.length > 4) id = id.substring(2);
+    return _idChars.hasMatch(id) ? YtListLink(id) : null;
+  }
+
+  @override
+  bool operator ==(Object other) => other is YtListLink && other.id == id && other.bare == bare;
+  @override
+  int get hashCode => Object.hash(id, bare);
 }
 
 // ───────────────────────── JSON helpers ─────────────────────────

@@ -160,6 +160,8 @@ class MusicHero extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(Layout.inset(context), 0, pageRight(context), 26),
       child: Flex(
         direction: phone ? Axis.vertical : Axis.horizontal,
+        // (stacked on a phone it sits in a scrolling list, with no height to fill)
+        mainAxisSize: phone ? MainAxisSize.min : MainAxisSize.max,
         crossAxisAlignment: phone ? CrossAxisAlignment.center : CrossAxisAlignment.end,
         children: [
           FadeSlideIn(

@@ -380,6 +380,7 @@ class _ShowCast extends StatelessWidget {
                               imageUrl: c.photo,
                               fit: BoxFit.cover,
                               alignment: Alignment.topCenter,
+                              memCacheWidth: NetImage.decodeWidthFor(context, tile),
                               fadeInDuration: const Duration(milliseconds: 200),
                               errorWidget: (_, _, _) => const Icon(Icons.person_rounded, color: VyseColors.textFaint),
                             ),

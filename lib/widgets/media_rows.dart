@@ -4,14 +4,17 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../core/baked_gradient.dart';
 import '../core/layout.dart';
 import '../core/nav.dart';
+import '../core/platform/platform_detector.dart' show PlatformDetector;
 import '../core/theme.dart';
 import '../data/catalog/discover.dart';
 import '../data/catalog/tmdb.dart';
 import '../dpad/dpad_reveal.dart';
 import '../dpad/dpad_traversal.dart';
 import 'common.dart';
+import 'section_chrome.dart' show NetImage;
 
 const _cardRadius = 7.0;
 
@@ -260,26 +263,79 @@ class OutlineCard extends StatelessWidget {
   );
 }
 
-Widget _image(String? url, {Alignment alignment = Alignment.center}) => url == null
-    ? const ColoredBox(
-        color: VyseColors.surface,
-        child: Center(child: Icon(Icons.image_not_supported_outlined, color: VyseColors.textFaint, size: 20)),
-      )
-    : CachedNetworkImage(
-        imageUrl: url,
-        fit: BoxFit.cover,
-        alignment: alignment,
-        fadeInDuration: const Duration(milliseconds: 300),
-        placeholder: (_, _) => const ColoredBox(color: VyseColors.surface),
-        errorWidget: (_, _, _) => const ColoredBox(color: VyseColors.surface),
-      );
+/// How wide to decode a picture drawn [shown] logical pixels wide: its real pixels, a step up
+/// ([NetImage.decodeWidthFor]). Only the width is given, so the picture keeps its shape. An
+/// addon's posters and backgrounds come at whatever size it serves them (a 1080p background is
+/// 8 MB once decoded): decoded as they are, five addons' rows held 311 MB of pictures on a TV.
+int? decodeWidth(BuildContext context, double shown) => NetImage.decodeWidthFor(context, shown);
 
-Widget _dimmer(bool hovered) => IgnorePointer(
-  child: AnimatedContainer(
-    duration: const Duration(milliseconds: 180),
-    color: Colors.black.withValues(alpha: hovered ? 0 : .08),
-  ),
+/// [url] filling its box, decoded at the size it is drawn ([decodeWidth]), [dim] of black over
+/// it (0 to 1).
+Widget _image(String? url, {Alignment alignment = Alignment.center, double dim = 0}) {
+  // (what a see-through black box over the picture comes to, painted with the picture itself)
+  final veil = dim > 0 ? Colors.black.withValues(alpha: dim) : null;
+  Color under(Color c) => veil == null ? c : Color.alphaBlend(veil, c);
+  final surface = under(VyseColors.surface);
+  return url == null
+      ? ColoredBox(
+          color: surface,
+          child: Center(child: Icon(Icons.image_not_supported_outlined, color: under(VyseColors.textFaint), size: 20)),
+        )
+      : LayoutBuilder(builder: (context, c) {
+          final width = NetImage.note(url, decodeWidth(context, coverWidth(c)));
+          return CachedNetworkImage(
+            imageUrl: url,
+            fit: BoxFit.cover,
+            alignment: alignment,
+            memCacheWidth: width,
+            color: veil,
+            colorBlendMode: BlendMode.srcATop,
+            fadeInDuration: const Duration(milliseconds: 300),
+            // another copy of the picture while this one loads, if one is in memory (a Hero flight)
+            placeholder: (_, _) {
+              final copy = NetImage.decodedCopy(url, except: width);
+              return copy == null
+                  ? ColoredBox(color: surface)
+                  : Image(image: copy, fit: BoxFit.cover, alignment: alignment, color: veil, colorBlendMode: BlendMode.srcATop);
+            },
+            errorWidget: (_, _, _) => ColoredBox(color: surface),
+          );
+        });
+}
+
+/// The width a picture is drawn at to fill (cover) a box of [c]: the box's, or for a picture as
+/// wide as [aspect] (width over height), what fills the box's height.
+double coverWidth(BoxConstraints c, [double aspect = 0]) =>
+    math.max(c.maxWidth, c.maxHeight.isFinite ? c.maxHeight * aspect : 0);
+
+/// A card's picture: on a TV a touch darker (8% black) until the card is focused, painted with
+/// the picture itself ([_dimmedImage]); elsewhere as it was, the picture with [_dimmer] laid
+/// over it.
+Widget _cardImage(String? url, bool hovered, {Alignment alignment = Alignment.center}) =>
+    _dimInPicture ? _dimmedImage(url, hovered, alignment: alignment) : _image(url, alignment: alignment);
+
+/// On a TV a card's dim is part of the picture's own draw (a colour filter), not a see-through
+/// box over the card: that box was one more blended fill over every card on screen, for every
+/// frame drawn (a third of the screen with Home's rows up). The same look, give or take one
+/// level of 255 where the two round differently; elsewhere the box stays, so a mouse or a
+/// finger sees the very same pixels as before.
+bool get _dimInPicture => PlatformDetector.isTV();
+
+Widget _dimmedImage(String? url, bool hovered, {Alignment alignment = Alignment.center}) => TweenAnimationBuilder<double>(
+  tween: Tween(end: hovered ? 0 : .08),
+  duration: const Duration(milliseconds: 180),
+  builder: (context, dim, _) => _image(url, alignment: alignment, dim: dim),
 );
+
+/// The dim over a card's picture where it is not part of the picture ([_dimInPicture]).
+Widget _dimmer(bool hovered) => _dimInPicture
+    ? const SizedBox.shrink()
+    : IgnorePointer(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          color: Colors.black.withValues(alpha: hovered ? 0 : .08),
+        ),
+      );
 
 // ───────────────────────── Cards ─────────────────────────
 
@@ -305,7 +361,7 @@ class PosterCard extends StatelessWidget {
     builder: (hovered) => Stack(
       fit: StackFit.expand,
       children: [
-        Hero(tag: heroTag, child: _image(media.poster())),
+        Hero(tag: heroTag, child: _cardImage(media.poster(), hovered)),
         _dimmer(hovered),
         if (rank != null) Positioned(top: 7, left: 7, child: RankTag(rank: rank!)),
       ],
@@ -401,18 +457,17 @@ class _LandscapeCardState extends State<LandscapeCard> {
       builder: (hovered) => Stack(
         fit: StackFit.expand,
         children: [
-          _image(art, alignment: m.backdropPath == null ? const Alignment(0, -.4) : Alignment.center),
+          _cardImage(art, hovered, alignment: m.backdropPath == null ? const Alignment(0, -.4) : Alignment.center),
           _dimmer(hovered),
           AnimatedOpacity(
             opacity: hovered || named ? 1 : 0,
             duration: const Duration(milliseconds: 200),
-            child: const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.bottomCenter,
-                  end: Alignment.center,
-                  colors: [Color(0xE6000000), Color(0x00000000)],
-                ),
+            // (on a TV from a strip of itself, core/baked_gradient.dart)
+            child: const GradientBox(
+              gradient: LinearGradient(
+                begin: Alignment.bottomCenter,
+                end: Alignment.center,
+                colors: [Color(0xE6000000), Color(0x00000000)],
               ),
             ),
           ),
@@ -449,10 +504,12 @@ class _LandscapeCardState extends State<LandscapeCard> {
                         builder: (context, _) {
                           return ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 130, maxHeight: 46),
+                            // (never drawn wider than its box: decoded at most that wide)
                             child: CachedNetworkImage(
                               imageUrl: snap.data!,
                               fit: BoxFit.contain,
                               alignment: Alignment.bottomLeft,
+                              memCacheWidth: decodeWidth(context, 130),
                               fadeInDuration: const Duration(milliseconds: 300),
                             ),
                           );
@@ -513,14 +570,13 @@ class Top10Card extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         _image(media.backdrop('w780')),
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.bottomLeft,
-              end: Alignment.topRight,
-              colors: [Color(0xF0000000), Color(0x55000000), Color(0x00000000)],
-              stops: [0, .45, .8],
-            ),
+        // (on a TV from a picture of itself, the card's size: core/baked_gradient.dart)
+        const GradientBox(
+          gradient: LinearGradient(
+            begin: Alignment.bottomLeft,
+            end: Alignment.topRight,
+            colors: [Color(0xF0000000), Color(0x55000000), Color(0x00000000)],
+            stops: [0, .45, .8],
           ),
         ),
         Positioned(
@@ -615,7 +671,7 @@ class PlatformTile extends StatelessWidget {
                       )
                     : ClipRRect(
                         borderRadius: BorderRadius.circular(logo * .24),
-                        child: CachedNetworkImage(imageUrl: provider.logo!, width: logo, height: logo, fit: BoxFit.cover),
+                        child: CachedNetworkImage(imageUrl: provider.logo!, width: logo, height: logo, fit: BoxFit.cover, memCacheWidth: decodeWidth(context, logo)),
                       ),
               ),
               const SizedBox(height: 9),
@@ -783,7 +839,7 @@ class _FanTileState extends State<FanTile> {
                                       ],
                                     ),
                                     clipBehavior: Clip.antiAlias,
-                                    child: CachedNetworkImage(imageUrl: posters[i].poster('w185')!, fit: BoxFit.cover),
+                                    child: CachedNetworkImage(imageUrl: posters[i].poster('w185')!, fit: BoxFit.cover, memCacheWidth: decodeWidth(context, pw)),
                                   ),
                                 ),
                               ),
@@ -831,7 +887,8 @@ class StudioLogo extends StatelessWidget {
       borderRadius: BorderRadius.circular(height * .22),
       boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .35), blurRadius: 18, offset: const Offset(0, 8))],
     ),
-    child: CachedNetworkImage(imageUrl: url, fit: BoxFit.contain, fadeInDuration: const Duration(milliseconds: 250)),
+    // (drawn by its height, its width following: decoded that tall)
+    child: CachedNetworkImage(imageUrl: url, fit: BoxFit.contain, memCacheHeight: decodeWidth(context, height * .6), fadeInDuration: const Duration(milliseconds: 250)),
   );
 }
 
@@ -867,7 +924,10 @@ class StudioTile extends StatelessWidget {
                     scale: hovered ? 1.06 : 1,
                     duration: const Duration(milliseconds: 260),
                     curve: Curves.easeOutCubic,
-                    child: CachedNetworkImage(imageUrl: studio.logo!, fit: BoxFit.contain),
+                    // (never drawn wider than its box: decoded at most that wide)
+                    child: LayoutBuilder(
+                      builder: (context, c) => CachedNetworkImage(imageUrl: studio.logo!, fit: BoxFit.contain, memCacheWidth: decodeWidth(context, c.maxWidth)),
+                    ),
                   ),
           ),
         ),

@@ -32,15 +32,103 @@ extension ChapterLabel on MangaChapter {
   }
 }
 
-/// Oldest chapter first, which is the order the reader walks.
+final _volumeWord = RegExp(r'(?:^|[^a-z])(?:volume|vol|season)\.?\s*\d+(?:\.\d+)?', caseSensitive: false);
+final _numberWord = RegExp(
+    r'(?:^|[^a-z])(?:chapter|chap|ch|episode|ep|page|part|act|lesson|round|stage|step|phase|night|quest|issue|no)\.?\s*[#:\-]?\s*(\d+(?:\.\d+)?)|#\s*(\d+(?:\.\d+)?)',
+    caseSensitive: false);
+final _anyNumber = RegExp(r'\d+(?:\.\d+)?');
+final _leadingNumber = RegExp(r'^\s*(\d+(?:\.\d+)?)');
+
+/// [c]'s number: the source's own, else the one its name gives ("Page 197", "Episode 12",
+/// "Vol. 2 Ch. 15.5", "# 40", "No. 431", "Mission 140.5", "12 - The Bridge"). Null when
+/// neither has one ("Oneshot").
+///
+/// (The built-in source numbers only chapters called "Chapter". A third of its popular series
+/// call theirs something else, Episode, #, No., Mission..., and with no numbers they were read
+/// newest first: Next went back a chapter, and "Start reading" opened the latest.)
+double? chapterNumber(MangaChapter c) {
+  if (c.number != null) return c.number;
+  for (final s in [c.rawName, ?c.name]) {
+    final t = s.replaceAll(_volumeWord, ' ');
+    final m = _numberWord.firstMatch(t);
+    var n = m == null ? null : (m.group(1) ?? m.group(2));
+    if (n == null) {
+      // no word before it: the only number in the name, or the one it starts with
+      final all = _anyNumber.allMatches(t).toList();
+      n = all.length == 1 ? all.single.group(0) : _leadingNumber.firstMatch(t)?.group(1);
+    }
+    final v = n == null ? null : double.tryParse(n);
+    if (v != null) return v;
+  }
+  return null;
+}
+
+/// Oldest chapter first, which is the order the reader walks: "Next chapter" and turning past a
+/// chapter's last page go on in the story, and turning back past its first page goes back.
+///
+/// Sources list a series newest first or oldest first (the built-in one, newest first); which,
+/// its chapters' numbers say, their own or those in their names. The list is kept as the source
+/// gave it, the right way round, as Mihon and Kotatsu keep a source's order: a chapter whose
+/// name has another number or none ("Side Story 3", "Special") keeps its place among its
+/// neighbours, and numbers that start again (Dragon Ball, then Dragon Ball Z) stay apart. Only
+/// when the source numbers every chapter itself are they put in its numbers' order.
 List<MangaChapter> readingOrder(List<MangaChapter> chapters) {
-  final l = [...chapters];
-  if (l.length > 1 && l.every((c) => c.number != null)) {
-    l.sort((a, b) => a.number!.compareTo(b.number!));
-  } else if (l.length > 1 && (l.first.number ?? 0) > (l.last.number ?? 0)) {
-    return l.reversed.toList();
+  var l = [...chapters];
+  if (l.length < 2) return l;
+  var nums = [for (final c in l) chapterNumber(c)];
+  var up = 0, down = 0;
+  double? last;
+  for (final n in nums) {
+    if (n == null) continue;
+    if (last != null && n > last) up++;
+    if (last != null && n < last) down++;
+    last = n;
+  }
+  if (down > up) {
+    l = l.reversed.toList();
+    nums = nums.reversed.toList();
+  }
+  if (l.every((c) => c.number != null)) {
+    // (two of one number, two groups' versions say, stay as they were listed)
+    final at = [for (var i = 0; i < l.length; i++) i]..sort((a, b) => l[a].number != l[b].number ? l[a].number!.compareTo(l[b].number!) : a - b);
+    l = [for (final i in at) l[i]];
   }
   return l;
+}
+
+final _pictureNumbers = RegExp(r'\d+');
+
+/// A chapter's pages in reading order. Sources give them in order (the built-in one's pictures
+/// are named 0601-001.png, 0601-002.png...); but when every picture's file name numbers its page
+/// at the same place, 1, 2, 3... with none missing, and the list is not in that order (backwards,
+/// or sorted as text: 10.jpg before 2.jpg), it is put in it. Anything less certain is left as it
+/// came.
+List<String> pageOrder(List<String> pages) {
+  if (pages.length < 2) return pages;
+  List<int> numbersIn(String url) {
+    final path = Uri.tryParse(url)?.path ?? url;
+    var file = path.substring(path.lastIndexOf('/') + 1);
+    final dot = file.lastIndexOf('.');
+    if (dot > 0) file = file.substring(0, dot);
+    return [for (final m in _pictureNumbers.allMatches(file)) int.tryParse(m.group(0)!) ?? -1];
+  }
+
+  final names = [for (final p in pages) numbersIn(p)];
+  final k = names.first.length;
+  if (k == 0 || names.any((n) => n.length != k || n.contains(-1))) return pages;
+  // the last number in the name that counts the pages (the ones before it: the chapter's, say)
+  for (var at = k - 1; at >= 0; at--) {
+    final nums = [for (final n in names) n[at]];
+    final sorted = [...nums]..sort();
+    var counts = true;
+    for (var i = 1; i < sorted.length && counts; i++) {
+      counts = sorted[i] == sorted[0] + i;
+    }
+    if (!counts) continue;
+    final inOrder = [for (var i = 0; i < pages.length; i++) i]..sort((a, b) => nums[a] - nums[b]);
+    return [for (final i in inOrder) pages[i]];
+  }
+  return pages;
 }
 
 /// Saved series, kept on this device.
@@ -101,6 +189,19 @@ class MangaProgress {
   final int chapterIndex;
   final int page;
   final String? chapterLabel;
+
+  /// Where the saved chapter is in [order] (a [readingOrder]): at the saved place, unless the
+  /// chapter there is not the one saved by name. Then it is found by its name: a series whose
+  /// chapters had no numbers was read newest first, and its saved place counted that way.
+  /// (The saved place, as it is, when no chapter has that name.)
+  int indexIn(List<MangaChapter> order) {
+    final want = chapterLabel?.trim() ?? '';
+    bool named(MangaChapter c) => c.label == want || c.rawName.trim() == want || c.name?.trim() == want;
+    final here = chapterIndex >= 0 && chapterIndex < order.length;
+    if (want.isEmpty || (here && named(order[chapterIndex]))) return chapterIndex;
+    final j = order.indexWhere(named);
+    return j >= 0 ? j : chapterIndex;
+  }
 
   static int _int(Map<String, dynamic> j, List<String> keys) {
     for (final k in keys) {

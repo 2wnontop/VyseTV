@@ -32,6 +32,7 @@ import '../../widgets/common.dart';
 import '../../widgets/dialogs/debrid_consent.dart';
 import '../../widgets/dialogs/link_qr.dart';
 import '../../widgets/dialogs/p2p_consent.dart';
+import '../../widgets/section_chrome.dart' show NetImage;
 import '../../data/party/rooms.dart' show Rooms;
 import '../../data/party/watch_party.dart';
 import '../party/rooms_view.dart' show openRoom;
@@ -1004,15 +1005,18 @@ class _LeanArt extends StatelessWidget {
         if (u == null)
           ColoredBox(color: Color.lerp(bg, VyseColors.surface, .5)!)
         else
-          CachedNetworkImage(
-            imageUrl: u,
-            fit: BoxFit.cover,
-            alignment: Alignment.topCenter,
-            fadeInDuration: const Duration(milliseconds: 400),
-            color: bg.withValues(alpha: .5),
-            colorBlendMode: BlendMode.srcOver,
-            placeholder: (_, _) => const ColoredBox(color: bg),
-            errorWidget: (_, _, _) => const ColoredBox(color: bg),
+          LayoutBuilder(
+            builder: (context, c) => CachedNetworkImage(
+              imageUrl: u,
+              fit: BoxFit.cover,
+              alignment: Alignment.topCenter,
+              memCacheWidth: _wideDecode(context, c),
+              fadeInDuration: const Duration(milliseconds: 400),
+              color: bg.withValues(alpha: .5),
+              colorBlendMode: BlendMode.srcOver,
+              placeholder: (_, _) => const ColoredBox(color: bg),
+              errorWidget: (_, _, _) => const ColoredBox(color: bg),
+            ),
           ),
         const Scrim.left(alphas: [1, .4, 0], stops: [0, .35, .7]),
         const Scrim.bottom(alphas: [1, 0], stops: [0, .45]),
@@ -1028,15 +1032,23 @@ class _Art extends StatelessWidget {
   @override
   Widget build(BuildContext context) => url == null
       ? const ColoredBox(color: VyseColors.surface)
-      : CachedNetworkImage(
-          imageUrl: url!,
-          fit: BoxFit.cover,
-          alignment: Alignment.topCenter,
-          fadeInDuration: const Duration(milliseconds: 400),
-          placeholder: (_, _) => const ColoredBox(color: VyseColors.bg),
-          errorWidget: (_, _, _) => const ColoredBox(color: VyseColors.bg),
+      : LayoutBuilder(
+          builder: (context, c) => CachedNetworkImage(
+            imageUrl: url!,
+            fit: BoxFit.cover,
+            alignment: Alignment.topCenter,
+            memCacheWidth: _wideDecode(context, c),
+            fadeInDuration: const Duration(milliseconds: 400),
+            placeholder: (_, _) => const ColoredBox(color: VyseColors.bg),
+            errorWidget: (_, _, _) => const ColoredBox(color: VyseColors.bg),
+          ),
         );
 }
+
+/// The decode width of a backdrop (16:9 at the widest) covering a box of [c]: as wide as it is
+/// drawn, which in a box taller than 16:9 is wider than the box.
+int? _wideDecode(BuildContext context, BoxConstraints c) =>
+    NetImage.decodeWidthFor(context, math.max(c.maxWidth, c.maxHeight.isFinite ? c.maxHeight * 16 / 9 : 0), most: 3840);
 
 class _Back extends StatelessWidget {
   const _Back({required this.onTap});
@@ -1087,6 +1099,7 @@ class _Heading extends StatelessWidget {
                     imageUrl: snap.data!,
                     fit: BoxFit.contain,
                     alignment: Alignment.bottomLeft,
+                    memCacheWidth: NetImage.decodeWidthFor(context, compact ? 240 : 360),
                     errorWidget: (_, _, _) => Text(name, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
                   ),
                 ),

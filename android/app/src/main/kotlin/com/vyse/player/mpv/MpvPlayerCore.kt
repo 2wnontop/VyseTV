@@ -1155,6 +1155,13 @@ class MpvPlayerCore private constructor(
                   setOption("audio-display", "no")
                   setOption("gapless-audio", "weak")
                 } else {
+                  // VyseTV: on a TV, mpv's own light render profile (bilinear scaling, no
+                  // dither, no sigmoid/linear light, no HDR peak detection), as mpv-android
+                  // and the user's own TV app start with. Set first, so every option set after
+                  // it still wins. The vo=mediacodec plane never
+                  // touches these; they apply when a session falls back to a GL vo (software
+                  // decoding, a copy-back decoder, Dolby Vision reshaping).
+                  if (TvDetection.isTv(context)) setOption("profile", "fast")
                   // vo choice is decode-path-dependent; rationale on
                   // initialVideoOutput.
                   setOption("vo", initialVideoOutput(hardwareDecoding))

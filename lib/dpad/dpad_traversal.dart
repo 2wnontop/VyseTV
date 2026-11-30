@@ -98,6 +98,17 @@ class _Stop {
   }
 }
 
+/// An arrow looking further along a list that builds only what is near the screen (see
+/// [Dpad.move]): from where, which way, and where the list is scrolling to.
+class _Seek {
+  _Seek(this.from, this.direction, this.position, this.to);
+  final FocusNode from;
+  final TraversalDirection direction;
+  ScrollPosition position;
+  double to;
+  int steps = 0;
+}
+
 /// Marks the control inside it as where its page starts, for a control that is not a
 /// `Pressable` (a Material button): `DpadStart(child: IconButton(...))`. A `Pressable` says
 /// the same with `autofocus: true`. It is only a mark: nothing takes focus by itself.
@@ -214,7 +225,11 @@ abstract final class Dpad {
 
   /// Whether something under [scope] is still loading where it can be seen: a placeholder
   /// ([DpadLoading]) inside [window].
-  static bool loadingInView(FocusScopeNode scope, Rect window) {
+  static bool loadingInView(FocusScopeNode scope, Rect window) => _loadingWhere(scope, window.overlaps);
+
+  /// Whether something under [scope] is still loading where [where] says (a placeholder:
+  /// [DpadLoading], built and on its way).
+  static bool _loadingWhere(FocusScopeNode scope, bool Function(Rect) where) {
     final top = scope.context;
     if (top is! Element || !top.mounted) return false;
     for (final p in _DpadLoadingState.live) {
@@ -222,7 +237,7 @@ abstract final class Dpad {
       final box = p.context.findRenderObject();
       if (box is! RenderBox || !box.attached || !box.hasSize) continue;
       final rect = MatrixUtils.transformRect(box.getTransformTo(null), Offset.zero & box.size);
-      if (rect.isEmpty || !window.overlaps(rect)) continue;
+      if (rect.isEmpty || !where(rect)) continue;
       var under = false;
       p.context.visitAncestorElements((e) {
         under = identical(e, top);
@@ -487,7 +502,86 @@ abstract final class Dpad {
       _focus(target);
       return true;
     }
+    if (_seek(from, direction)) return true;
     return _exit(from, direction, scope);
+  }
+
+  // ── Lists that build only what is near the screen ──
+  //
+  // A long list (Home's rows, a portal's channels) builds only what is near the screen, so the
+  // controls further on do not exist yet. An arrow that finds nothing that way, in a list with
+  // more to build that way (past a stretch with nothing to focus longer than what the list keeps
+  // built), would leave focus where it is for good: the list only scrolls when focus moves. So
+  // the list is scrolled on (DpadReveal.scrollOn) and the arrow tried again on every frame as
+  // what comes into reach is built. Focus stays where it is meanwhile; when nothing turns up,
+  // the list comes back to it and the arrow does what it would have done. Not while something
+  // that way is still loading (a row of placeholders): that is on its way, and the arrow finds
+  // it once it is there, as before.
+
+  static _Seek? _seeking;
+
+  // a look that found nothing, and in which press: that press's repeats do not look again (the
+  // list would go there and back with every repeat)
+  static FocusNode? _foundNothingFrom;
+  static TraversalDirection? _foundNothingWay;
+  static int _foundNothingIn = -1;
+
+  /// [from] found nothing [direction]. True when a list it is in is being scrolled on to look
+  /// further (or already is, for this arrow).
+  static bool _seek(FocusNode from, TraversalDirection direction) {
+    final was = _seeking;
+    if (was != null && identical(was.from, from) && was.direction == direction) return true;
+    if (identical(_foundNothingFrom, from) && _foundNothingWay == direction && _foundNothingIn == presses) return false;
+    final context = from.context, scope = from.nearestScope;
+    if (context == null || scope == null) return false;
+    final here = from.rect;
+    if (_loadingWhere(scope, (r) => _isCandidate(here, r, direction))) return false;
+    final step = DpadReveal.scrollOn(context, direction);
+    if (step == null) return false;
+    final seek = _seeking = _Seek(from, direction, step.$1, step.$2);
+    _seekFrame(seek);
+    return true;
+  }
+
+  /// After the next frame: whatever it built is looked through again.
+  static void _seekFrame(_Seek seek) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!identical(_seeking, seek)) return;
+      final from = seek.from, context = from.context;
+      final scope = from.nearestScope;
+      // focus went elsewhere meanwhile (another key, a click), or the control is gone
+      if (!from.hasPrimaryFocus || !isStop(from) || scope == null || context == null) {
+        _seeking = null;
+        return;
+      }
+      final target = _target(from, seek.direction, scope);
+      if (target != null) {
+        _seeking = null;
+        _focus(target);
+        return;
+      }
+      final p = seek.position;
+      if (p.hasPixels && (p.pixels - seek.to).abs() > 0.5 && p.isScrollingNotifier.value) {
+        _seekFrame(seek);
+        return;
+      }
+      // as far as that went: further on, while there is more and the control is not lost by it
+      final step = ++seek.steps < 8 ? DpadReveal.scrollOn(context, seek.direction) : null;
+      if (step != null) {
+        seek
+          ..position = step.$1
+          ..to = step.$2;
+        _seekFrame(seek);
+        return;
+      }
+      _seeking = null;
+      _foundNothingFrom = from;
+      _foundNothingWay = seek.direction;
+      _foundNothingIn = presses;
+      DpadReveal.reveal(context);
+      _exit(from, seek.direction, scope);
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   /// [steps] stops on from [from] in [direction] at once (a held arrow, after a while): as far

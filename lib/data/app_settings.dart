@@ -175,6 +175,13 @@ class AppSettings {
   // Fewer animations and less paint, for a TV's chip: '' (not chosen: on for an Android TV),
   // 'on' or 'off'. Read through Lean (core/lean.dart).
   static final leanMotion = Setting<String>('device.lean', '');
+  // A TV: Flutter's frame graphs and a line of what the app runs with, over every page, for
+  // testers (core/frame_timing.dart)
+  static final frameTiming = Setting<bool>('device.frameTiming', false);
+  // An Android TV: what draws the app, '' (the automatic choice), 'skia' or 'impeller'. Read by
+  // the activity before the engine starts (RendererChoice in FlutterRendererPolicy.kt), so it
+  // applies at the next start.
+  static final renderer = Setting<String>('device.renderer', '');
   // The picture's shape on this screen: 'fit', 'fill' or 'stretch' (screens/player/picture_shape.dart).
   static final pictureShape = Setting<String>('device.shape', 'fit');
   // A phone or tablet: the player turns the screen sideways as it opens (off: it goes the way
@@ -231,6 +238,19 @@ class AppSettings {
   static final usenetReadAhead = Setting<int>('device.usenet.readAhead', 0);
   static final usenetMaxConnections = Setting<int>('device.usenet.maxConnections', 0);
 
+  // Encrypted DNS (Settings > Playback > Network): the DNS-over-HTTPS server names are looked
+  // up with, '' (off: the network's own DNS), 'cloudflare', 'google', 'quad9' or 'custom', and
+  // the custom server's address. The network belongs to the device, so neither syncs. Read
+  // through EncryptedDns (data/net.dart).
+  static final dns = Setting<String>('device.dns', '');
+  static final dnsUrl = Setting<String>('device.dns.url', '');
+
+  // Discord (Settings > Account > Discord, on a computer): your Discord status says what you watch,
+  // listen to and read here; Show titles off says only what kind of thing (no names, no
+  // pictures). Read by DiscordPresence (data/discord). This computer's own, never synced.
+  static final discord = Setting<bool>('device.discord', true);
+  static final discordTitles = Setting<bool>('device.discord.titles', true);
+
   static List<Setting<Object?>> get _all => [
         displayName, avatarUrl, avatarLabel, themeId, navOrder, navOff,
         homeCards, homeCardSize, homeHero, homeCategories, homeLogos, homeNames,
@@ -239,11 +259,12 @@ class AppSettings {
         subtitleLanguage, autoSyncSubtitles, subtitleSize, subtitleColor,
         subtitleBackground, subtitleFont, subtitleBold, subtitleItalic, subtitleBackColor, subtitleOutline, subtitleOutlineColor,
         subtitleShadow, subtitleShadowColor, subtitleBlur, subtitleSpacing, subtitleTop, subtitleLift, subtitleOnPicture, subtitleAss,
-        audioDelayMs, audioPassthrough, audioChannels, hdrOutput, matchRefreshRate, playerEngine, mpvHandOver, videoDecoding, leanMotion, pictureShape, playSideways, volumeLevelling,
+        audioDelayMs, audioPassthrough, audioChannels, hdrOutput, matchRefreshRate, playerEngine, mpvHandOver, videoDecoding, leanMotion, frameTiming, renderer, pictureShape, playSideways, volumeLevelling,
         upscaler, ambientLight, partyLibrary, musicAutoplay, debridProvider, debridOn, updateAuto, updateSkipped, addonsRefreshed,
         torrentMemory, torrentPreload, torrentConnections, torrentUpload, torrentTrackers, publicTrackers, myListGrid, myListSort, partyMembers, partySounds, partyMuted, animeAdult, animeAudio,
         usenetAllowPrivate, usenetSearchUserAgent, usenetDownloadUserAgent, usenetFallback, usenetFallbackMax, usenetHoleFilling, usenetMaxMissing,
         usenetMaxConsecutiveMissing, usenetPrefetch, usenetCacheNzb, usenetFastMkv, usenetFastNzb, usenetPrewarm, usenetProfile, usenetReadAhead, usenetMaxConnections,
+        dns, dnsUrl, discord, discordTitles,
       ];
 
   static Future<void> initialize() async {

@@ -16,6 +16,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show CacheExtentStyle, RenderAbstractViewport, RenderViewportBase;
 
 import 'focus_theme.dart';
 
@@ -168,6 +169,68 @@ abstract final class DpadReveal {
       }
       scrollable = Scrollable.maybeOf(scrollable.context);
     }
+  }
+
+  /// For an arrow from the control at [context] that found nothing to go to: a list it sits in
+  /// builds only what is near the screen (Home's rows, a long list of channels), and has more
+  /// that way that is not built yet, so there may be controls there that do not exist yet. That
+  /// list starts scrolling on, about a screen, to bring more into reach; never so far that the
+  /// control itself passes out of what the list keeps built (it would be thrown away, and focus
+  /// with it). Returns the list's position and where it is going, or null when no list around
+  /// the control has more to build that way.
+  static (ScrollPosition, double)? scrollOn(BuildContext context, TraversalDirection direction) {
+    if (!context.mounted) return null;
+    final object = context.findRenderObject();
+    final item = _globalRect(object);
+    if (item == null) return null;
+    final vertical = direction == TraversalDirection.up || direction == TraversalDirection.down;
+    final onward = direction == TraversalDirection.down || direction == TraversalDirection.right;
+    var scrollable = Scrollable.maybeOf(context);
+    while (scrollable != null) {
+      final position = scrollable.position;
+      final list = scrollable.context.findRenderObject();
+      if ((position.axis == Axis.vertical) == vertical && _carries(list, object) && position.hasContentDimensions && position.hasViewportDimension) {
+        // the list's viewport: a list that builds lazily is drawn by one, with its cache (its own
+        // is the outermost below it: a list inside it that runs the same way has one too)
+        RenderViewportBase? viewport;
+        for (RenderObject? r = object; r != null && !identical(r, list); r = r.parent) {
+          if (r is RenderViewportBase && r.axis == position.axis) viewport = r;
+        }
+        final box = _globalRect(viewport);
+        if (viewport != null && box != null) {
+          // (in pixels, or in screens; the webOS build's Flutter has no scrollCacheExtent)
+          // ignore: deprecated_member_use
+          final style = viewport.cacheExtentStyle;
+          // ignore: deprecated_member_use
+          final extent = viewport.cacheExtent;
+          final cache = style == CacheExtentStyle.viewport ? (extent ?? 0) * position.viewportDimension : (extent ?? RenderAbstractViewport.defaultCacheExtent);
+          final forward = onward != axisDirectionIsReversed(position.axisDirection);
+          // what is built reaches [cache] past the edge of the list's box; the list goes on
+          // [beyond] past that edge
+          final beyond = forward ? position.maxScrollExtent - position.pixels : position.pixels - position.minScrollExtent;
+          // how far the list can move before the control leaves what is built
+          final lead = switch (direction) {
+            TraversalDirection.down => item.bottom - box.top,
+            TraversalDirection.up => box.bottom - item.top,
+            TraversalDirection.right => item.right - box.left,
+            TraversalDirection.left => box.right - item.left,
+          };
+          final by = math.min(math.min(position.viewportDimension, beyond), lead + cache - margin);
+          if (beyond > cache + 1 && by > margin) {
+            final to = forward ? position.pixels + by : position.pixels - by;
+            position.animateTo(
+              to,
+              duration: vertical ? const Duration(milliseconds: 200) : FocusTheme.navigationScrollDuration(),
+              curve: Curves.easeOutCubic,
+            );
+            return (position, to);
+          }
+        }
+      }
+      // (nothing more to build in this one: perhaps in a list around it)
+      scrollable = Scrollable.maybeOf(scrollable.context);
+    }
+    return null;
   }
 
   /// How far to scroll so [lo]..[hi] sits at [alignment] within [from]..[to]; nothing when it

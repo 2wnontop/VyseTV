@@ -10,6 +10,9 @@ import 'package:vyse_tv/core/platform/platform_detector.dart';
 import 'package:vyse_tv/data/app_settings.dart';
 import 'package:vyse_tv/data/phone_edit/phone_settings.dart';
 import 'package:vyse_tv/data/playback/player_engine.dart';
+import 'package:vyse_tv/data/sources/film_sources/common.dart';
+import 'package:vyse_tv/data/sources/film_sources/film_sources.dart';
+import 'package:vyse_tv/data/sources/film_sources/source_settings.dart';
 import 'package:vyse_tv/data/subtitles/subtitle_style.dart';
 import 'package:vyse_tv/mpv/mpv.dart' show Media, Player, SubtitleTrack;
 import 'package:vyse_tv/screens/player/player_menus.dart';
@@ -68,6 +71,50 @@ void main() {
     AppSettings.playerEngine.set('media3');
     expect(PlayerEngine.current, PlayerEngine.mpv, reason: 'whatever was saved');
   });
+
+  testWidgets("Right held on a TV's remote (a key repeat every 50 ms): Media3 gets the first seek at once and one more, to where the keys ended", (t) async {
+    debugFilmSources = [
+      FilmSource(id: 'first', name: 'First', note: '', scraper: (_) async => const [FoundStream(url: 'http://files.test/film.mkv', type: 'mkv')]),
+    ];
+    final route = Bed.http.route;
+    Bed.http.route = (method, uri) => uri.host == 'files.test' ? const FakeReply(206, [0, 0, 0, 0], type: 'video/x-matroska') : route(method, uri);
+    addTearDown(() {
+      debugFilmSources = null;
+      Bed.http.route = route;
+    });
+    Bed.exoCalls.clear();
+    await Bed.openPlayer(t);
+    await Bed.exoProperty(t, 'duration', 6000.0);
+    await Bed.exoProperty(t, 'pause', false);
+    await Bed.exoProperty(t, 'paused-for-cache', false);
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 260)));
+    await Bed.exoProperty(t, 'time-pos', 100.0);
+    await t.pump(const Duration(seconds: 5)); // (the controls hide)
+    final mark = Bed.exoCalls.length;
+    List<int> seeks() => [
+      for (final c in Bed.exoCalls.skip(mark))
+        if (c.startsWith('seek ')) int.parse(RegExp(r'positionMs: (\d+)').firstMatch(c)![1]!),
+    ];
+    await t.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+    await t.pump(const Duration(milliseconds: 50));
+    for (var i = 0; i < 29; i++) {
+      await t.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    await t.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+    await t.pump(const Duration(milliseconds: 50));
+    expect(seeks(), [110000], reason: 'thirty presses, one seek so far: the first, at once');
+    await Bed.exoEvent(t, 'playback-restart'); // (Media3's first frame at 110 s)
+    await t.pump(const Duration(milliseconds: 600));
+    expect(seeks(), hasLength(2));
+    expect(seeks().last, 400000, reason: 'one more, to where the thirty steps of 10 s ended');
+    await Bed.exoEvent(t, 'playback-restart');
+    await t.pump(const Duration(seconds: 4));
+    expect(seeks(), hasLength(2));
+    await Bed.closePlayer(t);
+    t.takeException(); // (Continue watching hears the progress saved as the player closes)
+    await t.pump(const Duration(seconds: 31)); // (the film sources' timers)
+  }, variant: tv);
 
   testWidgets('the player on a TV is a Media3 one; ambient lighting, upscaling and the 5.1 limit are not in its menus', (t) async {
     AppSettings.upscaler.set('nvscaler'); // picked while mpv was the engine

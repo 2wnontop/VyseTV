@@ -10,6 +10,7 @@
 // The app is measured as a TV draws it: the lean way (lib/core/lean.dart). For the full
 // interface, to compare:  flutter test test/dpad/tv_cost_test.dart --dart-define=LEAN=false
 // And as the weakest boxes draw it:  --dart-define=WEAK=true
+// With gradients drawn by their shaders, as before lib/core/baked_gradient.dart:  --dart-define=BAKE=false
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -17,9 +18,13 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart' show debugSemanticsDisableAnimations;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vyse_tv/core/baked_gradient.dart';
 import 'package:vyse_tv/core/lean.dart';
 import 'package:vyse_tv/core/platform/platform_detector.dart';
+import 'package:vyse_tv/data/anime/anilist.dart';
 import 'package:vyse_tv/screens/details/details_page.dart';
+import 'package:vyse_tv/screens/details/person_page.dart';
+import 'package:vyse_tv/screens/player/sources_page.dart';
 
 import 'bed/cost.dart';
 import 'bed/phase8_pages.dart' show openSettings;
@@ -38,6 +43,8 @@ class PageReport {
   String boundaries = '';
   String paintedIn = '';
   String fills = '';
+  int pictures = 0;
+  Map<String, int> fullSize = const {};
   double get paintedPerFrame => frames == 0 ? 0 : all.fold(0, (n, f) => n + f.painted) / frames;
 
   int get frames => steps.fold(0, (n, s) => n + s.length);
@@ -52,6 +59,7 @@ class PageReport {
   String get text => [
     '== $name',
     '   scene: ${scene.line}',
+    '   pictures: $pictures built, ${fullSize.values.fold(0, (n, c) => n + c)} decoded at full size${fullSize.isEmpty ? '' : ' (${top(fullSize, 8)})'}',
     '   at rest: $restTickers ticking, $restFramesDrawn of 30 frames drew something${restPainters.isEmpty ? '' : ' ($restPainters)'}',
     '   a press: ${framesPerStep.toStringAsFixed(1)} frames, ${rebuiltPerStep.toStringAsFixed(0)} widgets rebuilt, '
         '${(repaintedPerFrame * 100).toStringAsFixed(0)}% of the screen painted per frame (worst ${(worstRepaint * 100).toStringAsFixed(0)}%), '
@@ -69,6 +77,7 @@ final reports = <PageReport>[];
 
 const lean = bool.fromEnvironment('LEAN', defaultValue: true);
 const weak = bool.fromEnvironment('WEAK');
+const bake = bool.fromEnvironment('BAKE', defaultValue: true);
 
 /// Runs [body] with the interface drawn as a TV draws it. (The app decides that as it starts,
 /// from the device; the bed is a PC, so it is told. Flutter's own switch for short animations
@@ -77,10 +86,12 @@ Future<void> asTv(Future<void> Function() body) async {
   Lean.debugOn = lean;
   Lean.debugWeak = lean && weak;
   debugSemanticsDisableAnimations = lean;
+  BakedGradient.debugOn = bake ? null : false;
   try {
     await body();
   } finally {
     debugSemanticsDisableAnimations = null;
+    BakedGradient.debugOn = null;
   }
 }
 
@@ -92,6 +103,9 @@ Future<PageReport> measure(WidgetTester t, String name, {List<LogicalKeyboardKey
   await Bed.settle(t, rounds: 3);
   r.scene = sceneCost(t);
   r.fills = r.scene.bigFills();
+  final pictures = pictureSizes(t);
+  r.pictures = pictures.all;
+  r.fullSize = pictures.full;
   final meter = FrameMeter(t)..start();
   try {
     r.restTickers = SchedulerBinding.instance.transientCallbackCount;
@@ -142,6 +156,14 @@ void main() {
     }), variant: tv);
   }
 
+  // Home with the rows on screen (the hero scrolled up): the cards and their pictures
+  testWidgets('cost: home, rows', (t) => asTv(() async {
+    await Bed.pumpShell(t);
+    await Bed.dpadMode(t);
+    await Bed.down(t, times: 2);
+    await measure(t, 'home, rows', keys: walk);
+  }), variant: tv);
+
   testWidgets('cost: a film\'s page', (t) => asTv(() async {
     await Bed.pumpShell(t);
     await Bed.push(t, DetailsPage(media: Bed.freshTitle()));
@@ -152,6 +174,24 @@ void main() {
     await Bed.pumpShell(t);
     await Bed.push(t, DetailsPage(media: Bed.freshTitle(series: true)));
     await measure(t, 'details, a series', keys: walk);
+  }), variant: tv);
+
+  testWidgets('cost: a person\'s page', (t) => asTv(() async {
+    await Bed.pumpShell(t);
+    await Bed.push(t, const PersonPage(id: 500, name: 'Mara Ellison', profilePath: '/f500.jpg'));
+    await measure(t, 'a person', keys: walk);
+  }), variant: tv);
+
+  testWidgets('cost: an anime\'s page', (t) => asTv(() async {
+    await Bed.pumpShell(t);
+    await Bed.push(t, AnimeDetailsPage(anime: Anime.fromMedia(Bed.catalogue[81])));
+    await measure(t, 'details, an anime', keys: walk);
+  }), variant: tv);
+
+  testWidgets('cost: a film\'s sources', (t) => asTv(() async {
+    await Bed.pumpShell(t);
+    await Bed.push(t, SourcesPage(media: Bed.catalogue[0]));
+    await measure(t, 'sources, a film', keys: const [down, down, down, up, up, up]);
   }), variant: tv);
 
   for (final tab in const ['Appearance', 'Playback', 'Subtitles']) {
@@ -173,6 +213,9 @@ void main() {
     // logos (Servers) and the soft end of the season list (a series' page, counted here at a
     // whole screen because the layer has no size of its own until it is drawn).
     const buffers = {'servers': 2.0, 'details, a series': 1.0};
+    // Live gradients over more of the screen than .3x: the welcome Servers shows until a server
+    // is added (the service tiles and the shade behind its pitch).
+    const liveGradients = {'servers': .75};
     final over = <String>[];
     for (final r in reports) {
       final s = r.scene;
@@ -183,6 +226,12 @@ void main() {
       if (s.blurArea / s.screenArea > .5) over.add('${r.name}: blurs over ${(s.blurArea / s.screenArea).toStringAsFixed(2)}x of the screen');
       if (s.overdraw > 6.5) over.add('${r.name}: every pixel drawn ${s.overdraw.toStringAsFixed(2)} times');
       if (s.blended / s.screenArea > 3) over.add('${r.name}: ${(s.blended / s.screenArea).toStringAsFixed(2)}x of the screen blended');
+      // A gradient over a large part of the screen is drawn from a picture of itself on a TV
+      // (lib/core/baked_gradient.dart): what is left live is small (a card's shade, a logo's).
+      if (bake && s.gradientArea / s.screenArea > (liveGradients[r.name] ?? .3)) over.add('${r.name}: live gradients over ${(s.gradientArea / s.screenArea).toStringAsFixed(2)}x of the screen');
+      // Every picture decoded at about the size it is shown (an addon's can be 2000 pixels
+      // wide): on every page measured here (Home first, then the rest on 2026-11-29).
+      if (r.fullSize.isNotEmpty) over.add('${r.name}: pictures decoded at their full size: ${top(r.fullSize, 8)}');
     }
     expect(over, isEmpty, reason: over.join('\n'));
   });

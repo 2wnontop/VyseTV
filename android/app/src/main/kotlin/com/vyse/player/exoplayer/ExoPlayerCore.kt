@@ -136,7 +136,8 @@ class ExoPlayerCore(private val activity: Activity) :
       "audioDecoderName", "audioOutputEncoding", "audioOutputChannels", "audioLastSinkError", "tunneledPlayback",
       "bufferedPositionMs", "currentPositionMs", "totalBufferedDurationMs", "playbackState",
       "firstFrameMs", "sinceOpenMs", "rebuffers", "networkPatienceMs", "dvAutoMode", "dvAutoReason",
-      "dvConversionActive", "dvConversionMode", "dvConversionDebugMode", "dvSourceProfile", "dvPlaybackPath", "dvPlaybackReason"
+      "dvConversionActive", "dvConversionMode", "dvConversionDebugMode", "dvSourceProfile", "dvPlaybackPath", "dvPlaybackReason",
+      "videoTrackSupport", "videoDecoderLimit", "httpStack", "serverBusy"
     )
 
     /** Per-frame "video is at X" logcat stream (tag AssFrameCb) for diagnosing
@@ -577,10 +578,19 @@ class ExoPlayerCore(private val activity: Activity) :
     playWhenReady: Boolean,
     errorMessage: String,
     kind: String = "error", // VyseTV
-    detail: String = errorMessage // VyseTV
+    detail: String = errorMessage, // VyseTV
+    decoderFailed: Boolean = false, // VyseTV
+    videoFormat: Format? = null // VyseTV
   ): Boolean {
     if (mediaGeneration != currentMediaGeneration) return true
-    fallbackKind = kind
+    // VyseTV: a picture too big for this device's decoder steps down to a smaller quality when
+    // there is one; handed over, it is said as what it was (the report card's "what for")
+    val tooBig = pictureTooBigForDecoder(kind, decoderFailed, videoFormat)
+    if (tooBig != null && lowerQualityAvailable) {
+      stepDownInsteadOfFallback(mediaGeneration, tooBig, detail)
+      return true
+    }
+    fallbackKind = if (tooBig != null) "video-too-big" else kind
     fallbackDetail = scrubbed(detail)
     val handled = delegate?.onFormatUnsupported(
       mediaGeneration = mediaGeneration,
@@ -592,6 +602,54 @@ class ExoPlayerCore(private val activity: Activity) :
     ) ?: false
     if (!handled) emitPlaybackErrorOnce(mediaGeneration, errorMessage)
     return handled
+  }
+
+  /**
+   * VyseTV: a picture bigger than 1080p that this device's decoder would not play, when the app
+   * has a smaller quality of the same video to go to ([lowerQualityAvailable], said with the
+   * open). Reported as an error of its own ("video-too-big") instead of a hand-over to mpv, and
+   * the app opens the smaller quality at the same spot: mpv decodes with the same TV's decoders,
+   * and a 4K picture its decoder refused was a black screen or a slideshow there too (testers:
+   * 4K HLS fails on both engines). Media3's own choice in Auto does the same: a quality beyond
+   * the decoder is never picked while another one plays.
+   *
+   * A decoder that failed on the picture counts; a black screen or a track nothing took counts
+   * only when Media3 had said the picture was beyond the decoder. Anything else is handed over
+   * as before, and so is a video with nothing smaller (said as "video-too-big").
+   */
+  private fun pictureTooBigForDecoder(kind: String, decoderFailed: Boolean, videoFormat: Format?): Format? {
+    if (kind != "video") return null
+    val format = videoFormat ?: currentVideoFormat ?: return null
+    if (!VideoDecodeCheck.biggerThanHd(format)) return null
+    val support = selectedVideoSupport
+    val beyondDecoder = if (support != null) support != C.FORMAT_HANDLED else videoFormat != null
+    return if (decoderFailed || beyondDecoder) format else null
+  }
+
+  private fun stepDownInsteadOfFallback(mediaGeneration: Int, format: Format, detail: String) {
+    val support = selectedVideoSupport
+    fallbackKind = "video-too-big"
+    fallbackDetail = scrubbed(detail)
+    emitLog(
+      "warn",
+      "video",
+      "This device's decoder would not play ${VideoDecodeCheck.describe(format)} " +
+        "(${if (support != null) VideoDecodeCheck.supportWords(support) else "no verdict"}): a smaller quality instead"
+    )
+    // As emitPlaybackErrorOnce, but the app is not told the video paused: it opens the smaller
+    // quality straight away and plays it as this one was going to be played.
+    if (mediaGeneration != currentMediaGeneration || terminalErrorGeneration == mediaGeneration) return
+    terminalErrorGeneration = mediaGeneration
+    exoPlayer?.playWhenReady = false
+    delegate?.onPropertyChange("paused-for-cache", false)
+    delegate?.onEvent(
+      "end-file",
+      mapOf(
+        "reason" to "error",
+        "message" to "This device's decoder can't play this picture at ${format.width}×${format.height} (${format.codecs ?: format.sampleMimeType ?: "video"})",
+        "cause" to "video-too-big"
+      )
+    )
   }
 
   /**
@@ -639,6 +697,13 @@ class ExoPlayerCore(private val activity: Activity) :
   private var debugDvModeOverride: DvConversionMode? = null
   private var dv7RetryAttempted = false
   private var currentVideoFormat: Format? = null
+
+  // VyseTV: Media3's verdict on the stream's video tracks and what the decoders say of the one
+  // playing (VideoDecodeCheck), and whether the app has a smaller quality to go to
+  private var videoTrackSupportText: String? = null
+  private var videoDecoderLimitText: String? = null
+  private var selectedVideoSupport: Int? = null
+  private var lowerQualityAvailable: Boolean = false
   private var loggedNativeDvSelectionKey: String? = null
   private var loggedNativeDvFirstFrame = false
   private var loggedDvPlaybackPathKey: String? = null
@@ -769,6 +834,11 @@ class ExoPlayerCore(private val activity: Activity) :
             // encoded audio track when capabilities come back. See androidx/media#2258.
             .setAllowInvalidateSelectionsOnRendererCapabilitiesChange(true)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            // VyseTV: no cap from the display's size. Media3 reads a TV's panel size from system
+            // properties and its display mode; a 4K TV running its interface at 1080p would
+            // otherwise never be given a stream's 4K quality in Auto (google/ExoPlayer#8904).
+            // What the decoder can take still decides (its capabilities, not the screen's).
+            .clearViewportSizeConstraints()
         )
       }
 
@@ -815,8 +885,30 @@ class ExoPlayerCore(private val activity: Activity) :
           // VyseTV: stream hosts and TV providers redirect between http and https
           .setAllowCrossProtocolRedirects(true)
       }
-      httpDataSourceFactory = httpFactory
-      dataSourceFactory = DefaultDataSource.Factory(activity, httpFactory)
+      // VyseTV: a video file asked of its host straight goes over plain HTTP/1.1, as the user's
+      // own TV app and mpv fetch it; everything else stays on Cronet (DirectFileHttpFactory)
+      val routedFactory: HttpDataSource.Factory = if (cronetEngine != null) {
+        DirectFileHttpFactory(
+          cronet = httpFactory,
+          plain = DefaultHttpDataSource.Factory()
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(10_000)
+            .setAllowCrossProtocolRedirects(true)
+        )
+      } else {
+        httpFactory
+      }
+      // VyseTV: with Encrypted DNS on (Settings > Playback > Network), a video from its host goes
+      // to OkHttp with the chosen server instead; off, everything stays as above (EncryptedDns.kt)
+      val dnsFactory = EncryptedDnsHttpFactory(routedFactory)
+      httpDataSourceFactory = dnsFactory
+      dataSourceFactory = DefaultDataSource.Factory(activity, dnsFactory)
+      // VyseTV: a busy server being waited for is said on screen (ServerBusyPolicy)
+      slowLinkPolicy.onBusy = { status, waitMs, wait, of ->
+        handler.post {
+          emitLog("warn", "server-busy", "HTTP $status: the server is busy, asked again in ${waitMs / 1000} s ($wait of $of)")
+        }
+      }
       val extractorsFactory = DefaultExtractorsFactory()
         // High-bitrate Plex DVR MPEG-TS recordings can have sparse PCR packets; the default
         // 600-packet window may leave duration unknown and seeking disabled.
@@ -1340,6 +1432,14 @@ class ExoPlayerCore(private val activity: Activity) :
     // Log selected video and audio track details
     val videoGroup = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
     val audioGroup = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
+    // VyseTV: Media3's verdict on each video track, and what the decoders say of the one playing,
+    // for the report card (VideoDecodeCheck)
+    videoTrackSupportText = VideoDecodeCheck.trackLines(tracks)
+    val playingVideoIndex = videoGroup?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) } }
+    selectedVideoSupport = if (videoGroup != null && playingVideoIndex != null) videoGroup.getTrackSupport(playingVideoIndex) else null
+    val playingVideo = if (videoGroup != null && playingVideoIndex != null) videoGroup.getTrackFormat(playingVideoIndex) else null
+    videoDecoderLimitText = VideoDecodeCheck.decoderLimit(activity, playingVideo ?: videoGroup?.mediaTrackGroup?.getFormat(0))
+    videoTrackSupportText?.let { emitLog("info", "tracks", "Video tracks: ${it.replace('\n', ';')}") }
     if (videoGroup != null) {
       val vf = videoGroup.mediaTrackGroup.getFormat(0)
       currentVideoFormat = vf
@@ -1415,6 +1515,10 @@ class ExoPlayerCore(private val activity: Activity) :
       500 -> "server-http-500"
       // The server resolved the item but cannot read the file behind it.
       404 -> "server-http-404"
+      // VyseTV: a server that says it is busy (it was waited for as long as it asked, see
+      // ServerBusyPolicy). mpv would ask again at once, inside the same lock-out.
+      429 -> "server-http-429"
+      503 -> "server-http-503"
       else -> null
     }
     if (statusCause != null) {
@@ -1450,7 +1554,10 @@ class ExoPlayerCore(private val activity: Activity) :
         playWhenReady = exoPlayer?.playWhenReady ?: true,
         errorMessage = error.message ?: "Unknown error",
         kind = fallbackKindFor(error, rendererFormat?.sampleMimeType), // VyseTV
-        detail = playerErrorDetail(error, httpStatus)
+        detail = playerErrorDetail(error, httpStatus),
+        // VyseTV: the video's decoder itself failed, on the picture it was given
+        decoderFailed = isVideoRenderer && error.errorCode in 4000..4999,
+        videoFormat = rendererFormat?.takeIf { isVideoRenderer }
       )
       return
     }
@@ -2997,7 +3104,9 @@ class ExoPlayerCore(private val activity: Activity) :
         positionMs = effectivePosition,
         playWhenReady = exoPlayer?.playWhenReady ?: true,
         errorMessage = "Video track present but no decoder available ($videoCodecs)",
-        kind = "video"
+        kind = "video",
+        // VyseTV: the track no decoder took, for the step down to a smaller quality
+        videoFormat = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }?.getTrackFormat(0)
       )
       return
     }
@@ -3260,7 +3369,8 @@ class ExoPlayerCore(private val activity: Activity) :
               errorMessage = "Decoder hang: $decoderName accepted input but produced no output",
               kind = "video", // VyseTV
               detail = "Decoder hang: $decoderName took $inputQueued frames and showed none in ${fedForMs}ms, " +
-                "with ${bufferedAheadMs}ms of the video waiting"
+                "with ${bufferedAheadMs}ms of the video waiting",
+              decoderFailed = true // VyseTV
             )
           }
         }
@@ -3603,9 +3713,14 @@ class ExoPlayerCore(private val activity: Activity) :
     mediaGeneration: Int,
     isLive: Boolean = false,
     externalSubtitleList: List<Map<String, Any?>>? = null,
-    contentFrameRate: Float = -1f
+    contentFrameRate: Float = -1f,
+    lowerQualityAvailable: Boolean = false // VyseTV: see stepDownInsteadOfFallback
   ) {
     if (!isInitialized) return
+    this.lowerQualityAvailable = lowerQualityAvailable
+    videoTrackSupportText = null
+    videoDecoderLimitText = null
+    selectedVideoSupport = null
 
     stopFrameWatchdog()
     cancelDecoderHangCheck()
@@ -3662,6 +3777,8 @@ class ExoPlayerCore(private val activity: Activity) :
     currentMediaIsLive = isLive
     resetPlaybackProgress(startPositionMs)
 
+    // VyseTV: which HTTP stack fetches it (EncryptedDnsHttpFactory, DirectFileHttpFactory)
+    (httpDataSourceFactory as? EncryptedDnsHttpFactory)?.useFor(uri, isLive)
     // Apply auth/custom headers to the HTTP DataSource for this session
     httpDataSourceFactory?.setDefaultRequestProperties(
       if (!headers.isNullOrEmpty()) headers else emptyMap()
@@ -4492,6 +4609,11 @@ class ExoPlayerCore(private val activity: Activity) :
       "sinceOpenMs" to (SystemClock.elapsedRealtime() - openedAtMs),
       "rebuffers" to rebufferCount,
       "networkPatienceMs" to slowLinkPolicy.patienceMs,
+      // VyseTV: why a picture did or did not play, and how the video was fetched
+      "videoTrackSupport" to videoTrackSupportText,
+      "videoDecoderLimit" to videoDecoderLimitText,
+      "httpStack" to httpStackLabel(),
+      "serverBusy" to slowLinkPolicy.lastBusy,
       "dvAutoMode" to dvAutoDecision?.mode?.name,
       "dvAutoReason" to dvAutoDecision?.reason,
       // DV conversion (query extractor's track output, which is set during extraction)
@@ -4518,6 +4640,14 @@ class ExoPlayerCore(private val activity: Activity) :
         )
       }
     )
+  }
+
+  /** VyseTV: the HTTP stack the video in use is fetched with (DirectFileHttpFactory). */
+  private fun httpStackLabel(): String = when (val f = httpDataSourceFactory) {
+    is EncryptedDnsHttpFactory -> f.label
+    is DirectFileHttpFactory -> f.label
+    is CronetDataSource.Factory -> "Cronet"
+    else -> "HTTP/1.1"
   }
 
   /**

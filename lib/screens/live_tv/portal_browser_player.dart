@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/accent.dart';
 import '../../core/theme.dart';
+import '../../data/discord/discord_status.dart';
 import '../../data/playback/audio_focus.dart';
 import '../../data/live_tv/live_tv.dart';
 import '../../data/party/party_live.dart';
@@ -19,6 +20,7 @@ import '../../widgets/common.dart';
 import '../../widgets/section_chrome.dart';
 import '../player/picture_shape.dart';
 import '../player/picture_shape_button.dart';
+import '../player/volume_slider.dart';
 import '../party/rooms_view.dart' show openRoom;
 import '../../core/platform/platform_detector.dart' show PlatformDetector;
 import '../../core/layout.dart';
@@ -141,6 +143,7 @@ class _BrowserLivePlayerState extends State<BrowserLivePlayer> {
     _subs
       ..add(_player.streams.playing.listen((v) {
         if (mounted) setState(() => _playing = v);
+        _discord();
       }))
       ..add(_player.streams.buffering.listen((v) {
         if (mounted) setState(() => _buffering = v);
@@ -165,6 +168,7 @@ class _BrowserLivePlayerState extends State<BrowserLivePlayer> {
       _hide?.cancel();
       _chrome = true;
       unawaited(_player.stop().catchError((Object _) {}));
+      DiscordStatus.channel.hide(this);
     }
   }
 
@@ -196,8 +200,22 @@ class _BrowserLivePlayerState extends State<BrowserLivePlayer> {
     }
     _picture.dispose();
     AudioFocus.release(this);
+    DiscordStatus.channel.hide(this);
     _player.dispose();
     super.dispose();
+  }
+
+  /// When this channel was tuned in (data/discord).
+  DateTime _tunedAt = DateTime.now();
+
+  /// Your Discord status, on a computer: the channel, and how long it has been on.
+  void _discord() {
+    if (!DiscordStatus.here || !mounted || _stopped) return;
+    final it = widget.item;
+    DiscordStatus.channel.show(
+      this,
+      NowChannel(name: it.title, logo: discordImage(it.logo), live: true, paused: !_playing && !_buffering, since: _tunedAt, at: DateTime.now()),
+    );
   }
 
   Future<void> _open() async {
@@ -207,6 +225,8 @@ class _BrowserLivePlayerState extends State<BrowserLivePlayer> {
       _buffering = true;
       _stopped = false;
     });
+    _tunedAt = DateTime.now();
+    _discord();
     _poke();
     try {
       await _player.setVolume(_volume);
@@ -229,7 +249,7 @@ class _BrowserLivePlayerState extends State<BrowserLivePlayer> {
   }
 
   void _setVolume(double v) {
-    setState(() => _volume = v.clamp(0, 100));
+    setState(() => _volume = v.clamp(0.0, volumeTopOf(_player)));
     _player.setVolume(_volume);
     _poke();
   }
@@ -518,7 +538,7 @@ class _BrowserLivePlayerState extends State<BrowserLivePlayer> {
                       // a mouse's slider; a D-pad passes it over (Mute is beside it)
                       child: ExcludeFocus(
                         excluding: InputModeTracker.isKeyboardMode(context),
-                        child: Slider(value: _volume.clamp(0, 100), max: 100, onChanged: _setVolume),
+                        child: VolumeSlider(volume: _volume, max: volumeTopOf(_player), onChanged: _setVolume),
                       ),
                     ),
                   ),

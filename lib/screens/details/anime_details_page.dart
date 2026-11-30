@@ -429,8 +429,9 @@ class _AnimePoster extends StatelessWidget {
           : CachedNetworkImage(
               imageUrl: anime.cover!,
               fit: BoxFit.cover,
+              memCacheWidth: decodeWidth(context, width),
               fadeInDuration: Duration.zero,
-              placeholder: (_, _) => small == null ? const SizedBox() : Image(image: CachedNetworkImageProvider(small), fit: BoxFit.cover),
+              placeholder: (_, _) => small == null ? const SizedBox() : Image(image: NetImage.copyFor(context, small, width), fit: BoxFit.cover),
             ),
     );
     if (heroTag == null) return FadeSlideIn(offset: 14, child: poster);
@@ -719,6 +720,8 @@ class _CharacterTile extends StatelessWidget {
                       imageUrl: c.image!,
                       fit: BoxFit.cover,
                       alignment: Alignment.topCenter,
+                      // (as wide as the tile is tall: a square picture, covering it, is drawn so)
+                      memCacheWidth: decodeWidth(context, 140),
                       fadeInDuration: const Duration(milliseconds: 250),
                       placeholder: (_, _) => const SizedBox(),
                     ),

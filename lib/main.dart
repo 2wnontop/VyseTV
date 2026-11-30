@@ -6,6 +6,7 @@ import 'data/account/account_sync.dart';
 import 'data/sources/addons.dart' show Addons;
 import 'data/sources/badges.dart' show Badges;
 import 'data/audiobooks/audiobook_player.dart' show AudiobookPlayer;
+import 'data/discord/discord_presence.dart' show DiscordPresence;
 import 'data/manga/manga_library.dart' show MangaFavorites, MangaHistory;
 import 'data/party/alerts.dart' show PartyAlerts;
 import 'data/party/dms.dart' show Dms;
@@ -18,7 +19,9 @@ import 'data/party/rooms.dart' show Rooms;
 import 'data/party/voice.dart' show Voice;
 import 'data/party/watch_party.dart' show WatchParty;
 import 'data/app_settings.dart';
+import 'data/net.dart' show EncryptedDns;
 import 'data/catalog/tmdb.dart' show MyList;
+import 'data/catalog/tmdb_key.dart' show TmdbKey;
 import 'data/downloads/downloads.dart';
 import 'data/usenet/usenet.dart';
 import 'data/sources/torrents.dart' show Torrents;
@@ -33,6 +36,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'core/frame_timing.dart';
 import 'core/layout.dart';
 import 'core/lean.dart';
 import 'core/nav.dart' show rootNavigatorKey;
@@ -65,15 +69,14 @@ Future<void> main() async {
   // Android TV and Google TV: known before anything is drawn, so the app opens in D-pad mode
   // there, with the ring on its first control (an LG, a Samsung and an Apple TV likewise)
   if (!kIsWeb && (defaultTargetPlatform == TargetPlatform.android || LinuxTv.isTv || AppleTv.isTv)) {
-    try {
-      await TvDetectionService.getInstance();
-    } catch (_) {}
     // Upstream's lighter tier for weak boxes (a 32-bit system, or about 2 GB of memory): no glow
     // round the focused control, focus moves at once instead of animating, smaller caches.
     // It was in the app but never asked, so every TV got the full tier.
-    try {
-      await DevicePerformance.getInstance();
-    } catch (_) {}
+    // (Both asked at once: neither needs the other's answer.)
+    await Future.wait([
+      TvDetectionService.getInstance().then((_) {}, onError: (Object _) {}),
+      DevicePerformance.getInstance().then((_) {}, onError: (Object _) {}),
+    ]);
   }
   // (an Apple TV says it is iOS, and has no system bars)
   if (!kIsWeb && !AppleTv.isTv && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS)) {
@@ -92,21 +95,33 @@ Future<void> main() async {
   }
   await IptvSettings.initialize();
   await AppSettings.initialize();
+  // Settings > Playback > Network > Encrypted DNS: with a server chosen, every HttpClient made
+  // from here on (package:http, images, WebSockets, the relays) looks names up with it
+  // (data/net.dart). Before anything else goes online, so the long-lived clients get it too.
+  EncryptedDns.start();
   // On a TV the interface is drawn the lean way (fewer frames, less paint), unless Settings says not
   Lean.decide();
   await Torrents.initialize(); // iPhone and iPad: is the engine in this build (instant elsewhere)
   unawaited(Downloads.instance.initialize()); // the saved list; nothing starts by itself
   Addons.start();
   Badges.start();
-  await WatchProgress.initialize();
-  await UpNext.initialize(); // Continue watching's next episodes, as last found
-  await MyList.initialize();
-  await MusicLibrary.initialize();
-  await Debrid.initialize();
-  await FebBox.initialize(); // (its token, from the keychain: the FebBox source is asked with one)
-  // Usenet: your providers and indexers (keychain), what releases did; no engine unless kept warm
-  await Usenet.initialize();
-  await Account.initialize();
+  // Read together: each of these reads only its own saved data and the settings above, never
+  // what another of them reads, and the first frame waits for all of them. One after another,
+  // every keychain read (Debrid's five, FebBox's, the TMDB key's, Usenet's) was a trip to the
+  // Android side and back before the next was even asked for; now they are all asked at once
+  // (the keychain still answers them in turn) while the rest is read in the meantime.
+  await Future.wait([
+    WatchProgress.initialize(),
+    UpNext.initialize(), // Continue watching's next episodes, as last found
+    MyList.initialize(),
+    MusicLibrary.initialize(),
+    Debrid.initialize(),
+    FebBox.initialize(), // (its token, from the keychain: the FebBox source is asked with one)
+    TmdbKey.initialize(), // (your own TMDB key, from the keychain: TMDB is asked with it)
+    // Usenet: your providers and indexers (keychain), what releases did; no engine unless kept warm
+    Usenet.initialize(),
+    Account.initialize(),
+  ]);
   PartyPresence.start();
   Friends.start();
   Dms.start();
@@ -205,7 +220,12 @@ Future<void> main() async {
   runApp(const VyseApp());
   // (an LG TV: the remote's Back key is asked for again once the first page is up)
   if (WebOS.isTv) WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(WebosWindow.keepBackKey()));
+  // (an Android TV: a renderer picked in Settings drew, so it stays picked)
+  confirmRendererOnceDrawn();
   startPerfLog();
+  // (a computer: your Discord status, once the intro is over and the app is up; nothing at all on
+  // a phone or a TV)
+  Timer(const Duration(seconds: 6), DiscordPresence.startForApp);
 }
 
 class VyseApp extends StatelessWidget {
@@ -225,8 +245,11 @@ class VyseApp extends StatelessWidget {
           theme: buildVyseTheme(),
           scrollBehavior: const VyseScrollBehavior(),
           home: home,
-          builder: (context, child) => _TvTextSize(
-            child: MacFullScreenScope(child: withThemeAccent(DpadRoot(onBack: () => rootNavigatorKey.currentState?.maybePop(), child: child ?? const SizedBox.shrink()))),
+          // (a TV: Settings > Appearance > Interface > Show frame timing, over everything)
+          builder: (context, child) => FrameTimingReadout(
+            child: _TvTextSize(
+              child: MacFullScreenScope(child: withThemeAccent(DpadRoot(onBack: () => rootNavigatorKey.currentState?.maybePop(), child: child ?? const SizedBox.shrink()))),
+            ),
           ),
         ),
       );

@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show SliverConstraints, SliverGridLayout, SliverGridRegularTileLayout;
 
+import '../core/baked_gradient.dart';
 import '../core/layout.dart';
 import '../core/theme.dart';
 import '../core/lean.dart';
@@ -32,11 +33,12 @@ class PageGlow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Lean.weak
       ? const SizedBox.shrink()
-      : IgnorePointer(
-        child: Container(
+      : const IgnorePointer(
+        child: SizedBox(
           width: 640,
           height: 640,
-          decoration: const BoxDecoration(
+          // (on a TV from a picture of itself: core/baked_gradient.dart)
+          child: GradientBox(
             shape: BoxShape.circle,
             gradient: RadialGradient(colors: [Color(0x1FFF8A1A), Color(0x0F7A5CFF), Color(0x0007080F)], stops: [0, .45, 1]),
           ),
@@ -333,24 +335,81 @@ class EmptyState extends StatelessWidget {
       );
 }
 
-/// Network image with the app's placeholder and fallback.
+/// Network image with the app's placeholder and fallback, decoded at about the size it is drawn.
 class NetImage extends StatelessWidget {
-  const NetImage({super.key, required this.url, this.fit = BoxFit.cover, this.fallback = Icons.image_not_supported_outlined, this.decodeWidth});
+  const NetImage({super.key, required this.url, this.fit = BoxFit.cover, this.fallback = Icons.image_not_supported_outlined, this.decodeWidth, this.aspect});
   final String? url;
   final BoxFit fit;
   final IconData fallback;
 
   /// How wide to decode the picture, in real pixels: about as wide as it is shown. Left out it
-  /// is decoded as big as its file, which for a wall of posters from a source that sends them
-  /// two or three thousand pixels tall is a great deal of memory and a long wait on a TV box.
-  /// (See [decodeWidthFor].)
+  /// is worked out from the box the picture fills ([decodeWidthFor] of its width), so that a
+  /// wall of posters from a source that sends them two or three thousand pixels tall is not a
+  /// great deal of memory and a long wait on a TV box. (In a box with no width to go by, the
+  /// picture is decoded as big as its file.)
   final int? decodeWidth;
 
+  /// For a picture that may be wider than its box (width over height), filling (covering) it:
+  /// it is then drawn as wide as that over the box's height, and decoded so. Left out, 16/9
+  /// for YouTube's video stills (a song's art can be one, in a square) and the box's own
+  /// shape for anything else.
+  final double? aspect;
+
   /// A decode width for a picture shown [shown] logical pixels wide here: its real pixels,
-  /// rounded up to a step so that a card a few pixels wider or narrower uses the same copy.
-  /// (Nothing for a width that is not known yet: the picture is then decoded as it is.)
-  static int? decodeWidthFor(BuildContext context, double shown) =>
-      shown.isFinite && shown > 0 ? (((shown * MediaQuery.devicePixelRatioOf(context)) / 96).ceil() * 96).clamp(96, 1440) : null;
+  /// rounded up to a step so that a card a few pixels wider or narrower uses the same copy, and
+  /// [most] at the most. (Nothing for a width that is not known yet: the picture is then
+  /// decoded as it is.) The file is never decoded bigger than it is.
+  static int? decodeWidthFor(BuildContext context, double shown, {int most = 1440}) =>
+      shown.isFinite && shown > 0 ? (((shown * MediaQuery.devicePixelRatioOf(context)) / 96).ceil() * 96).clamp(96, most) : null;
+
+  // The widths each picture was lately decoded at, newest last (a few hundred pictures).
+  static final _widths = <String, List<int>>{};
+
+  /// Notes that [url] is decoded [width] wide ([decodedCopy] looks there) and gives [width] back.
+  static int? note(String url, int? width) {
+    if (width == null) return null;
+    final list = _widths.remove(url) ?? <int>[];
+    if (!list.contains(width)) list.add(width);
+    if (list.length > 3) list.removeAt(0);
+    _widths[url] = list;
+    if (_widths.length > 400) _widths.remove(_widths.keys.first);
+    return width;
+  }
+
+  /// The widest copy of [url] already decoded and in memory, other than the one [except] wide
+  /// (null: the file's own size; left out, any), or nothing. A picture decoded at the size it
+  /// is drawn is a different copy on a card than on the page the card opens: shown while the
+  /// page's own copy loads, the poster in a Hero flight, or a card after a resize, is never
+  /// blank for the frames that takes (as it was not when every copy was the file's full size).
+  static ImageProvider? decodedCopy(String url, {int? except = -1}) {
+    final cache = PaintingBinding.instance.imageCache;
+    ImageProvider? best;
+    var widest = -1;
+    for (final w in <int?>[null, ...?_widths[url]]) {
+      if (w == except) continue;
+      final size = w ?? 1 << 30;
+      if (size <= widest) continue;
+      final provider = ResizeImage.resizeIfNeeded(w, null, CachedNetworkImageProvider(url));
+      var held = false;
+      // (the key comes back at once: a network picture's key is the picture itself)
+      provider.obtainKey(ImageConfiguration.empty).then((key) {
+        final s = cache.statusForKey(key);
+        held = s.keepAlive || (s.live && !s.pending);
+      });
+      if (held) {
+        best = provider;
+        widest = size;
+      }
+    }
+    return best;
+  }
+
+  /// [url] for a placeholder [shown] wide: a copy already in memory ([decodedCopy]: the card's
+  /// that opened the page), or one decoded at that size.
+  static ImageProvider copyFor(BuildContext context, String url, double shown) =>
+      decodedCopy(url) ?? ResizeImage.resizeIfNeeded(decodeWidthFor(context, shown), null, CachedNetworkImageProvider(url));
+
+  static bool _wide(String url) => url.contains('ytimg.com/');
 
   @override
   Widget build(BuildContext context) {
@@ -359,13 +418,26 @@ class NetImage extends StatelessWidget {
       child: Center(child: Icon(fallback, color: VyseColors.textFaint, size: 22)),
     );
     if (url == null || url!.isEmpty) return empty;
-    return CachedNetworkImage(
-      imageUrl: url!,
-      fit: fit,
-      memCacheWidth: decodeWidth,
-      fadeInDuration: const Duration(milliseconds: 300),
-      placeholder: (_, _) => const ColoredBox(color: VyseColors.surface),
-      errorWidget: (_, _, _) => empty,
+    final u = url!;
+    Widget image(int? width) {
+      note(u, width);
+      return CachedNetworkImage(
+        imageUrl: u,
+        fit: fit,
+        memCacheWidth: width,
+        fadeInDuration: const Duration(milliseconds: 300),
+        placeholder: (_, _) {
+          final copy = decodedCopy(u, except: width);
+          return copy == null ? const ColoredBox(color: VyseColors.surface) : Image(image: copy, fit: fit);
+        },
+        errorWidget: (_, _, _) => empty,
+      );
+    }
+
+    if (decodeWidth != null) return image(decodeWidth);
+    final a = aspect ?? (_wide(u) ? 16 / 9 : 0);
+    return LayoutBuilder(
+      builder: (context, c) => image(decodeWidthFor(context, math.max(c.maxWidth, fit == BoxFit.cover && c.maxHeight.isFinite ? c.maxHeight * a : 0))),
     );
   }
 }

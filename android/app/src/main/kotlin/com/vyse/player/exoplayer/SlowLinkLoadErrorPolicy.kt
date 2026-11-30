@@ -39,7 +39,40 @@ internal class SlowLinkLoadErrorPolicy(
   override fun getMinimumLoadableRetryCount(dataType: Int): Int =
     if (patienceMs > 0L) Int.MAX_VALUE else super.getMinimumLoadableRetryCount(dataType)
 
+  /**
+   * Told each time a busy server (429, 503) is waited for: its status, the wait in ms, and which
+   * wait of how many. On Media3's loading thread.
+   */
+  @Volatile
+  var onBusy: ((status: Int, waitMs: Long, wait: Int, of: Int) -> Unit)? = null
+
+  /** The last busy answer, for the report card: "HTTP 429, waited 60 s (1 of 2)". */
+  @Volatile
+  var lastBusy: String? = null
+    private set
+
+  private val busyWaits = ConcurrentHashMap<Long, Int>()
+
   override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+    // VyseTV: a server that says it is busy is waited for as long as it asks (ServerBusyPolicy)
+    val busy = ServerBusyPolicy.of(loadErrorInfo.exception)
+    if (busy != null) {
+      val taskId = loadErrorInfo.loadEventInfo.loadTaskId
+      if (busyWaits.size > MAX_TRACKED_LOADS) busyWaits.clear()
+      val waited = busyWaits[taskId] ?: 0
+      val waitMs = ServerBusyPolicy.waitMs(busy, waited)
+      if (waitMs == null) {
+        busyWaits.remove(taskId)
+        lastBusy = "HTTP ${busy.status}: still busy after $waited waits"
+        return C.TIME_UNSET
+      }
+      if (waitMs > 0L) {
+        busyWaits[taskId] = waited + 1
+        lastBusy = "HTTP ${busy.status}: waited ${waitMs / 1000} s (${waited + 1} of ${ServerBusyPolicy.MAX_WAITS})"
+        runCatching { onBusy?.invoke(busy.status, waitMs, waited + 1, ServerBusyPolicy.MAX_WAITS) }
+        return waitMs
+      }
+    }
     val usual = super.getRetryDelayMsFor(loadErrorInfo)
     val patience = patienceMs
     if (patience <= 0L || usual == C.TIME_UNSET) return usual
@@ -63,13 +96,16 @@ internal class SlowLinkLoadErrorPolicy(
 
   override fun onLoadTaskConcluded(loadTaskId: Long) {
     runs.remove(loadTaskId)
+    busyWaits.remove(loadTaskId)
     super.onLoadTaskConcluded(loadTaskId)
   }
 
   /** A new video: what an earlier one was given up for is not about this one. */
   fun reset() {
     runs.clear()
+    busyWaits.clear()
     lastGivenUp = null
+    lastBusy = null
   }
 
   private companion object {
