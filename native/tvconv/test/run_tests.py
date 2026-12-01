@@ -219,9 +219,11 @@ def make_fixtures():
     strip_cues(FIX / "withcues.mkv", FIX / "nocues.mkv")
     # 7. Blu-ray subtitle pictures (PGS) beside an SRT track
     pgs_sup(FIX / "lines.sup")
+    # (a SubRip track inside the film's 20 s: a longer one makes the file as long as its lines)
+    (FIX / "l01short.srt").write_text(srt("l01", 9))
     sh("ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=24:duration=20",
        "-f", "lavfi", "-i", "sine=frequency=990:sample_rate=48000:duration=20",
-       "-i", FIX / "lines.sup", "-i", FIX / "l01.srt",
+       "-i", FIX / "lines.sup", "-i", FIX / "l01short.srt",
        "-map", "0:v", "-map", "1:a", "-map", "2:s", "-map", "3:s",
        # (each input's own times kept: without this the pictures, which start at 1 s, are moved
        # to start at 0)
