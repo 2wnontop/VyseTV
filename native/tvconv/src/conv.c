@@ -903,6 +903,7 @@ static int make_segment(conv *c, int n, segbuf **out) {
   c->carry_bytes = 0;
   /* (a segment that takes long says how far it got, every few seconds: what it waits on) */
   int64_t began = now_ms(), told = began, pkts = 0, last_v = AV_NOPTS_VALUE, last_a = AV_NOPTS_VALUE;
+  int broken = 0; /* broken packets left out of this segment */
   for (;;) {
     int encoded = 0;
     if (now_ms() - told > 5000) {
@@ -978,6 +979,12 @@ static int make_segment(conv *c, int n, segbuf **out) {
       r = 0;
     }
     av_packet_unref(pkt);
+    /* (a broken packet, a film's cut-off last sound frame among them, is left out: the TV's
+     * decoder rides over one missing frame, where a segment given up on stops the film) */
+    if (r == AVERROR_INVALIDDATA && broken < 64) {
+      if (!broken++) vlog("%s: segment %d: a broken packet of stream %d left out", c->id, n, s);
+      r = 0;
+    }
     if (r < 0) {
       char e[128];
       av_strerror(r, e, sizeof e);
