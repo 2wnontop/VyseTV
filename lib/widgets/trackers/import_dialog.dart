@@ -80,12 +80,12 @@ class _ImportDialogState extends State<_ImportDialog> {
     dense: true,
     controlAffinity: ListTileControlAffinity.leading,
     title: Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-    subtitle: Text(subtitle, style: const TextStyle(color: VyseColors.textDim, fontSize: 12.5)),
+    subtitle: Text(subtitle, style: TextStyle(color: VyseColors.textDim, fontSize: 12.5)),
   );
 
   @override
   Widget build(BuildContext context) {
-    const dim = TextStyle(color: VyseColors.textDim, height: 1.5);
+    final dim = TextStyle(color: VyseColors.textDim, height: 1.5);
     final p = _plan, label = widget.id.label;
     final nothing = p != null && p.isEmpty;
     return AlertDialog(
@@ -101,7 +101,7 @@ class _ImportDialogState extends State<_ImportDialog> {
             if (p == null && _error == null) ...[
               Text('Reading your $label lists…', style: dim),
               const SizedBox(height: 16),
-              const SizedBox(height: 3, child: LinearProgressIndicator(color: VyseColors.accent, backgroundColor: Colors.white10)),
+              SizedBox(height: 3, child: LinearProgressIndicator(color: VyseColors.accent, backgroundColor: VyseColors.ink.withValues(alpha: .10))),
             ] else if (nothing)
               Text('Everything on $label is already in VyseTV.', style: dim)
             else if (p != null) ...[
@@ -126,7 +126,7 @@ class _ImportDialogState extends State<_ImportDialog> {
                 ),
               if (_busy) ...[
                 const SizedBox(height: 12),
-                const SizedBox(height: 3, child: LinearProgressIndicator(color: VyseColors.accent, backgroundColor: Colors.white10)),
+                SizedBox(height: 3, child: LinearProgressIndicator(color: VyseColors.accent, backgroundColor: VyseColors.ink.withValues(alpha: .10))),
               ],
             ],
             if (_error != null) ...[
@@ -150,7 +150,7 @@ class _ImportDialogState extends State<_ImportDialog> {
         if (_error != null && p == null) TextButton(onPressed: _load, child: const Text('Try again')),
         if (p != null && !nothing)
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: VyseColors.accent, foregroundColor: Colors.black),
+            style: FilledButton.styleFrom(backgroundColor: VyseColors.accent, foregroundColor: VyseColors.onAccent),
             onPressed: _busy || !(_list && p.list.isNotEmpty || _watched && (p.history.isNotEmpty || p.resume.isNotEmpty)) ? null : _import,
             child: const Text('Import', style: TextStyle(fontWeight: FontWeight.w800)),
           ),

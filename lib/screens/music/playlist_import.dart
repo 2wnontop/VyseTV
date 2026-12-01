@@ -156,7 +156,7 @@ class _PlaylistImportViewState extends State<PlaylistImportView> {
         lines: [
           MetaLine(parts: [(p.author, null), (_songs(p.count ?? n), null)]),
           if (p.description.isNotEmpty)
-            Text(p.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim)),
+            Text(p.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VyseColors.textDim)),
           if (_error != null)
             _Note(
               icon: Icons.error_outline_rounded,
@@ -176,7 +176,6 @@ class _PlaylistImportViewState extends State<PlaylistImportView> {
         ],
         actions: [
           PillButton(
-            accent: accentOf(context),
             primary: true,
             icon: saved ? Icons.sync_rounded : Icons.playlist_add_rounded,
             label: saved ? 'Update my copy' : 'Save to my playlists',
@@ -284,10 +283,10 @@ class _SaveDialogState extends State<_SaveDialog> {
   Widget build(BuildContext context) {
     final had = widget.before.fold<int>(0, (s, p) => s + p.tracks.length);
     final name = _name.text.trim().isEmpty ? widget.name : _name.text.trim();
-    final border = OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: VyseColors.stroke));
+    final border = OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: VyseColors.stroke));
     return AlertDialog(
       backgroundColor: const Color(0xFF101118),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: VyseColors.stroke)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: VyseColors.stroke)),
       title: Text(_update ? 'Update your copy' : 'Save to my playlists', style: const TextStyle(fontWeight: FontWeight.w800)),
       content: SizedBox(
         width: 400,
@@ -299,7 +298,7 @@ class _SaveDialogState extends State<_SaveDialog> {
             onSubmitted: (_) => _ok(),
             decoration: InputDecoration(
               labelText: 'Name',
-              labelStyle: const TextStyle(color: VyseColors.textDim),
+              labelStyle: TextStyle(color: VyseColors.textDim),
               filled: true,
               fillColor: Colors.white.withValues(alpha: .05),
               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -318,7 +317,7 @@ class _SaveDialogState extends State<_SaveDialog> {
               if (widget.parts > 1)
                 'That is more than one playlist holds, so it is kept as ${widget.parts} playlists: $name, $name (part 2)${widget.parts > 2 ? '…' : ''}',
             ].join(' '),
-            style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.4),
+            style: TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.4),
           ),
           if (!_update) ...[
             const SizedBox(height: 14),
@@ -330,7 +329,7 @@ class _SaveDialogState extends State<_SaveDialog> {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(_public ? 'Public' : 'Private', style: const TextStyle(fontWeight: FontWeight.w700)),
-                    Text(_public ? 'Shows on your Party profile' : 'Only you see it', style: const TextStyle(fontSize: 12, color: VyseColors.textDim)),
+                    Text(_public ? 'Shows on your Party profile' : 'Only you see it', style: TextStyle(fontSize: 12, color: VyseColors.textDim)),
                   ]),
                 ),
                 Switch(value: _public, activeThumbColor: accentOf(context), onChanged: (v) => setState(() => _public = v)),
@@ -340,7 +339,7 @@ class _SaveDialogState extends State<_SaveDialog> {
         ]),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel', style: TextStyle(color: VyseColors.text))),
+        TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancel', style: TextStyle(color: VyseColors.text))),
         FilledButton(
           style: FilledButton.styleFrom(backgroundColor: accentOf(context), foregroundColor: onAccentOf(context)),
           onPressed: _ok,

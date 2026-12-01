@@ -331,7 +331,7 @@ class _RailBubble extends StatelessWidget {
     decoration: BoxDecoration(
       color: const Color(0xF20E1020),
       borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: VyseColors.stroke),
+      border: Border.all(color: VyseDark.stroke),
     ),
     child: Column(
       mainAxisSize: MainAxisSize.min,
@@ -345,7 +345,7 @@ class _RailBubble extends StatelessWidget {
             chapter!,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 11, color: VyseColors.textDim),
+            style: const TextStyle(fontSize: 11, color: VyseDark.textDim),
           ),
       ],
     ),
@@ -411,7 +411,7 @@ class _RailPainter extends CustomPainter {
     canvas.drawRect(
       Rect.fromLTRB(0, top, played, bottom),
       Paint()
-        ..shader = const LinearGradient(colors: [VyseColors.accentHot, VyseColors.accent]).createShader(Rect.fromLTRB(0, top, math.max(1, played), bottom)),
+        ..shader = LinearGradient(colors: [VyseColors.accentHot, VyseColors.accent]).createShader(Rect.fromLTRB(0, top, math.max(1, played), bottom)),
     );
     canvas.restore();
     if (t > 0) {
@@ -628,7 +628,7 @@ class _TvKey extends StatelessWidget {
               if (on && !lit)
                 Positioned(
                   bottom: 6,
-                  child: Container(width: 4, height: 4, decoration: const BoxDecoration(color: VyseColors.accent, shape: BoxShape.circle)),
+                  child: Container(width: 4, height: 4, decoration: BoxDecoration(color: VyseColors.accent, shape: BoxShape.circle)),
                 ),
             ],
           ),
@@ -784,7 +784,7 @@ class _Tool extends StatelessWidget {
               child: Container(
                 width: 4,
                 height: 4,
-                decoration: const BoxDecoration(color: VyseColors.accent, shape: BoxShape.circle),
+                decoration: BoxDecoration(color: VyseColors.accent, shape: BoxShape.circle),
               ),
             ),
         ],

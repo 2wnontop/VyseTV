@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../../core/layout.dart';
 import '../../core/logs/perf.dart';
 import '../../core/theme.dart';
+import '../../core/tv_theme.dart';
 import '../../data/catalog/meta_addons.dart';
 import '../../data/catalog/tmdb.dart';
 import '../../data/sources/addons.dart';
@@ -24,6 +25,7 @@ import 'continue_watching.dart';
 import 'home_look.dart';
 import '../../widgets/media_rows.dart';
 import '../../widgets/page_scrollbar.dart';
+import '../../widgets/tv.dart' show TvCard;
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -252,9 +254,14 @@ class _HomePageState extends State<HomePage> {
     // rotated to portrait while in the spotlight: back to the normal page
     if (phone && _immersive) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _setImmersive(false) : null);
 
+    // A TV: TV M3's grid at 960 x 540 dp (posters 124 wide, landscape cards 196: TV M3's five
+    // and four across), and a hero short enough that the first row peeks under it.
+    final tv = tvLook;
     final heroH = phone
         ? (size.height * .74).clamp(460.0, 700.0)
-        : (size.height * .9).clamp(500.0, 1200.0);
+        : tv
+            ? size.height * .8
+            : (size.height * .9).clamp(500.0, 1200.0);
 
     // Settings > Appearance > Home (out of the box: classic, at the standard size)
     final cards = HomeLook.cards;
@@ -267,24 +274,35 @@ class _HomePageState extends State<HomePage> {
     final standIns = cards != HomeCards.classic;
     final shapes = RowShapes(cards);
 
-    final posterW = scale * switch (ff) {
-      FormFactor.phone => 108.0,
-      FormFactor.tablet => 128.0,
-      FormFactor.desktop => (w * .106).clamp(140.0, 200.0),
-    };
-    final landW = scale * switch (ff) {
-      FormFactor.phone => 230.0,
-      FormFactor.tablet => 250.0,
-      FormFactor.desktop => (w * .2).clamp(250.0, 380.0),
-    };
+    // A TV: the TV look's grid at 960 x 540 dp (posters 124 wide, landscape cards 196: five and
+    // four across), and a hero short enough that the first row peeks under it.
+    final posterW = scale * (tv
+        ? 124.0
+        : switch (ff) {
+            FormFactor.phone => 108.0,
+            FormFactor.tablet => 128.0,
+            FormFactor.desktop => (w * .106).clamp(140.0, 200.0),
+          });
+    final landW = scale * (tv
+        ? 196.0
+        : switch (ff) {
+            FormFactor.phone => 230.0,
+            FormFactor.tablet => 250.0,
+            FormFactor.desktop => (w * .2).clamp(250.0, 380.0),
+          });
     // (Backdrops: every card one size, the top 10s' too)
     final topW = cards == HomeCards.backdrops
         ? landW
-        : scale * switch (ff) {
+        : scale * (tv
+            ? 196.0
+            : switch (ff) {
             FormFactor.phone => 200.0,
             FormFactor.tablet => 210.0,
             FormFactor.desktop => (w * .14).clamp(200.0, 270.0),
-          };
+          });
+    // a TV writes the title under a card
+    final titleH = tv ? TvCard.textHeight(context) : 0.0;
+    final titleSubH = tv ? TvCard.textHeight(context, subtitle: true) : 0.0;
 
     Widget posters(String title, Future<List<Media>> Function() load, {bool ranked = false}) =>
         Shelf<Media>(
@@ -292,7 +310,7 @@ class _HomePageState extends State<HomePage> {
           load: load,
           maxItems: ranked ? 10 : 20,
           itemWidth: posterW,
-          itemHeight: posterW * 1.5 + (names ? CardName.height : 0),
+          itemHeight: posterW * 1.5 + (tv ? titleH : (names ? CardName.height : 0)),
           itemBuilder: (_, m, i) =>
               PosterCard(media: m, heroTag: 'home/$title/${m.key}', named: names, rank: ranked ? i + 1 : null),
         );
@@ -301,7 +319,7 @@ class _HomePageState extends State<HomePage> {
           title: title,
           load: load,
           itemWidth: landW,
-          itemHeight: landW * 9 / 16,
+          itemHeight: landW * 9 / 16 + titleSubH,
           itemBuilder: (_, m, _) => LandscapeCard(media: m, logo: logos, standIns: standIns),
         );
     // a row of titles in the cards the look gives it ([own]: its classic ones)
@@ -395,8 +413,11 @@ class _HomePageState extends State<HomePage> {
                     }
                     if (items.isEmpty) {
                       return SizedBox(
-                        height: heroH,
-                        child: const Shimmer(
+                        // (a TV: the whole screen while it loads, so a remote's first focus waits
+                        // for the hero's Play instead of taking the row that peeks under the
+                        // shorter hero, and the page scrolling down after it)
+                        height: tv ? size.height : heroH,
+                        child: Shimmer(
                           child: ColoredBox(
                             color: VyseColors.surface,
                             child: SizedBox.expand(),
@@ -451,8 +472,8 @@ class _HomePageState extends State<HomePage> {
                       Shelf<WatchProvider>(
                         title: 'Streaming services',
                         load: _feed.providers,
-                        itemWidth: (phone ? 120 : 172) * scale,
-                        itemHeight: (phone ? 92 : 118) * scale,
+                        itemWidth: (phone ? 120 : (tv ? 150 : 172)) * scale,
+                        itemHeight: (phone ? 92 : (tv ? 100 : 118)) * scale,
                         maxItems: 40,
                         itemBuilder: (_, p, _) => PlatformTile(provider: p),
                       ),
@@ -524,7 +545,7 @@ class _HeroError extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             Icons.cloud_off_rounded,
             size: 36,
             color: VyseColors.textFaint,
@@ -532,7 +553,7 @@ class _HeroError extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             "Couldn't reach $from. Check your connection.",
-            style: const TextStyle(color: VyseColors.textDim),
+            style: TextStyle(color: VyseColors.textDim),
           ),
           const SizedBox(height: 14),
           TextButton(onPressed: onRetry, child: const Text('Try again')),
@@ -575,7 +596,7 @@ class _Footer extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        const Text(
+        Text(
           'This product uses the TMDB API but is not endorsed or certified by TMDB.',
           style: TextStyle(fontSize: 11, color: VyseColors.textFaint),
         ),
@@ -640,7 +661,10 @@ class _BecauseRowState extends State<_BecauseRow> {
           ),
           load: () => widget.feed.because(seed),
           itemWidth: w,
-          itemHeight: wide ? w * 9 / 16 : w * 1.5 + (widget.names ? CardName.height : 0),
+          // (a TV writes the title under each card itself)
+          itemHeight: tvLook
+              ? (wide ? w * 9 / 16 + TvCard.textHeight(context, subtitle: true) : w * 1.5 + TvCard.textHeight(context))
+              : (wide ? w * 9 / 16 : w * 1.5 + (widget.names ? CardName.height : 0)),
           itemBuilder: (_, m, _) => wide
               ? LandscapeCard(media: m, logo: widget.logos, standIns: widget.standIns)
               : PosterCard(media: m, heroTag: 'home/because/${seed.key}/${m.key}', named: widget.names),
@@ -667,14 +691,14 @@ class _SeedPicker extends StatelessWidget {
         child: MenuAnchor(
           alignmentOffset: const Offset(0, 6),
           style: MenuStyle(
-            backgroundColor: const WidgetStatePropertyAll(Color(0xF7101118)),
+            backgroundColor: WidgetStatePropertyAll(VyseColors.bg.withValues(alpha: 0.97)),
             surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
             elevation: const WidgetStatePropertyAll(18),
             shadowColor: const WidgetStatePropertyAll(Color(0xCC000000)),
             padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 8)),
             maximumSize: WidgetStatePropertyAll(Size(phone ? 300 : 340, 440)),
             shape: WidgetStatePropertyAll(
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: Colors.white.withValues(alpha: .08))),
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: VyseColors.ink.withValues(alpha: .08))),
             ),
           ),
           menuChildren: [
@@ -683,7 +707,7 @@ class _SeedPicker extends StatelessWidget {
               for (final m in watching) _SeedItem(media: m, selected: m.key == seed.key, onTap: () => onPick(m)),
             ],
             if (trending.isNotEmpty) ...[
-              if (watching.isNotEmpty) Container(height: 1, margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 6), color: Colors.white.withValues(alpha: .07)),
+              if (watching.isNotEmpty) Container(height: 1, margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 6), color: VyseColors.ink.withValues(alpha: .07)),
               const _MenuLabel('TRENDING'),
               for (final m in trending) _SeedItem(media: m, selected: m.key == seed.key, onTap: () => onPick(m)),
             ],
@@ -703,7 +727,7 @@ class _SeedPicker extends StatelessWidget {
                 AnimatedRotation(
                   turns: controller.isOpen ? .5 : 0,
                   duration: const Duration(milliseconds: 180),
-                  child: const Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: VyseColors.accent),
+                  child: Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: VyseColors.accent),
                 ),
               ]),
             ),
@@ -721,7 +745,7 @@ class _MenuLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-    child: Text(text, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: VyseColors.textFaint)),
+    child: Text(text, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: VyseColors.textFaint)),
   );
 }
 
@@ -739,7 +763,7 @@ class _SeedItem extends StatelessWidget {
       onPressed: onTap,
       style: ButtonStyle(
         padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10, vertical: 6)),
-        overlayColor: WidgetStatePropertyAll(Colors.white.withValues(alpha: .06)),
+        overlayColor: WidgetStatePropertyAll(VyseColors.ink.withValues(alpha: .06)),
         minimumSize: const WidgetStatePropertyAll(Size(260, 0)),
       ),
       child: Row(children: [
@@ -749,12 +773,12 @@ class _SeedItem extends StatelessWidget {
             width: 30,
             height: 45,
             child: media.poster() == null
-                ? const ColoredBox(color: VyseColors.surface)
+                ? ColoredBox(color: VyseColors.surface)
                 : CachedNetworkImage(
                     imageUrl: media.poster()!,
                     fit: BoxFit.cover,
                     memCacheWidth: decodeWidth(context, 30),
-                    errorWidget: (_, _, _) => const ColoredBox(color: VyseColors.surface),
+                    errorWidget: (_, _, _) => ColoredBox(color: VyseColors.surface),
                   ),
           ),
         ),
@@ -765,18 +789,18 @@ class _SeedItem extends StatelessWidget {
               media.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 13.5, fontWeight: selected ? FontWeight.w800 : FontWeight.w600, color: selected ? Colors.white : const Color(0xFFD5D7E2)),
+              style: TextStyle(fontSize: 13.5, fontWeight: selected ? FontWeight.w800 : FontWeight.w600, color: selected ? Colors.white : VyseColors.textSoft),
             ),
             const SizedBox(height: 2),
             Text(
               [media.kind, media.year ?? ''].where((s) => s.isNotEmpty).join('  ·  '),
-              style: const TextStyle(fontSize: 11, color: VyseColors.textFaint),
+              style: TextStyle(fontSize: 11, color: VyseColors.textFaint),
             ),
           ]),
         ),
         if (selected) ...[
           const SizedBox(width: 8),
-          const Icon(Icons.check_rounded, size: 18, color: VyseColors.accent),
+          Icon(Icons.check_rounded, size: 18, color: VyseColors.accent),
         ],
       ]),
     ),

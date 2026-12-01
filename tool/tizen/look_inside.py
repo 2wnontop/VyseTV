@@ -60,6 +60,11 @@ def main() -> None:
     # the TV's own libraries (tool/tizen/native.sh): scraper plugins and torrents need them
     has(r"^lib/libquickjs_c_bridge_plugin\.so$", "the JavaScript engine (libquickjs_c_bridge_plugin.so)", least=500_000)
     has(r"^lib/libtorrserver\.so$", "the torrent engine (libtorrserver.so)", least=5_000_000)
+    # the TV converter (native/tvconv): FFmpeg inside it, a megabyte or more
+    has(r"^lib/libvyse_tvconv\.so$", "the TV converter (libvyse_tvconv.so)", least=1_000_000)
+    # our build of Samsung's player plugin also takes the buffer settings (tool/tizen/avplay)
+    if plugin_libs and not any(b"vyseBufferConfig" in z.read(n) for n in plugin_libs):
+        wrong.append("Samsung's player plugin has no vyseBufferConfig: not this repository's tool/tizen/avplay")
     has(r"(^|/)author-signature\.xml$", "author signature")
 
     print(f"{args.tpk}: {len(names)} files, {sum(sizes.values()) // 1_000_000} MB unpacked")

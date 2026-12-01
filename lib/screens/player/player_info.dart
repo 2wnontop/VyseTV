@@ -252,7 +252,7 @@ Future<void> showReportCard(BuildContext context, PlaybackReport report) => show
   useRootNavigator: true,
   barrierColor: Colors.black.withValues(alpha: .6),
   builder: (context) => Dialog(
-    backgroundColor: VyseColors.surface,
+    backgroundColor: VyseDark.surface,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
     insetPadding: const EdgeInsets.all(20),
     child: ConstrainedBox(
@@ -270,7 +270,7 @@ Future<void> showReportCard(BuildContext context, PlaybackReport report) => show
                 children: [
                   Text(report.title.isEmpty ? 'Last playback' : report.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -.4)),
                   const SizedBox(height: 4),
-                  const Text('Take a photo of this card when you report a problem.', style: TextStyle(fontSize: 13, color: VyseColors.textDim)),
+                  const Text('Take a photo of this card when you report a problem.', style: TextStyle(fontSize: 13, color: VyseDark.textDim)),
                 ],
               ),
             ),

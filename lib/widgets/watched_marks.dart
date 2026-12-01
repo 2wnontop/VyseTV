@@ -60,7 +60,7 @@ class WatchedButton extends StatelessWidget {
               children: [
                 Icon(on ? Icons.check_circle_rounded : Icons.check_circle_outline_rounded, size: 17, color: on ? watchedGreen : VyseColors.text),
                 const SizedBox(width: 7),
-                Text(on ? 'Watched' : 'Mark watched', style: const TextStyle(color: VyseColors.text, fontWeight: FontWeight.w600, fontSize: 13)),
+                Text(on ? 'Watched' : 'Mark watched', style: TextStyle(color: VyseColors.text, fontWeight: FontWeight.w600, fontSize: 13)),
               ],
             ),
           ),
@@ -158,7 +158,7 @@ class _SeriesWatchedButtonState extends State<SeriesWatchedButton> {
             width: 380,
             child: Text(
               'Every episode of ${widget.media.title} goes back to unwatched, here and on Trakt or Simkl if you use them.',
-              style: const TextStyle(color: VyseColors.textDim, height: 1.5),
+              style: TextStyle(color: VyseColors.textDim, height: 1.5),
             ),
           ),
           actions: [
@@ -196,11 +196,11 @@ class _SeriesWatchedButtonState extends State<SeriesWatchedButton> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (_busy)
-                  const SizedBox.square(dimension: 15, child: CircularProgressIndicator(strokeWidth: 2, color: VyseColors.text))
+                  SizedBox.square(dimension: 15, child: CircularProgressIndicator(strokeWidth: 2, color: VyseColors.text))
                 else
                   Icon(on ? Icons.check_circle_rounded : Icons.done_all_rounded, size: 17, color: on ? watchedGreen : VyseColors.text),
                 const SizedBox(width: 7),
-                Text(on ? 'All watched' : 'Mark all watched', style: const TextStyle(color: VyseColors.text, fontWeight: FontWeight.w600, fontSize: 13)),
+                Text(on ? 'All watched' : 'Mark all watched', style: TextStyle(color: VyseColors.text, fontWeight: FontWeight.w600, fontSize: 13)),
               ],
             ),
           ),

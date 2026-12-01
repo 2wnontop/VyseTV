@@ -109,7 +109,7 @@ class _LoungeList extends StatelessWidget {
           padding: const EdgeInsets.only(left: 4, bottom: 8),
           child: Text(
             title.toUpperCase(),
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .7, color: VyseColors.textDim),
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .7, color: VyseColors.textDim),
           ),
         ),
         Container(
@@ -122,7 +122,7 @@ class _LoungeList extends StatelessWidget {
           child: Column(
             children: [
               for (var i = 0; i < lounges.length; i++) ...[
-                if (i > 0) const Divider(height: 1, thickness: 1, color: VyseColors.stroke),
+                if (i > 0) Divider(height: 1, thickness: 1, color: VyseColors.stroke),
                 LoungeRow(lounge: lounges[i], onTap: () => openLounge(nav, lounges[i])),
               ],
             ],
@@ -186,7 +186,7 @@ class LoungeRow extends StatelessWidget {
                     maxLines: 1,
                     softWrap: false,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim, fontWeight: FontWeight.w500),
+                    style: TextStyle(fontSize: 12.5, color: VyseColors.textDim, fontWeight: FontWeight.w500),
                   ),
                 ],
               ),
@@ -206,7 +206,7 @@ class LoungeRow extends StatelessWidget {
               Container(
                 width: 7,
                 height: 7,
-                decoration: const BoxDecoration(color: VyseColors.text, shape: BoxShape.circle),
+                decoration: BoxDecoration(color: VyseColors.text, shape: BoxShape.circle),
               ),
             ],
             const SizedBox(width: 10),
@@ -293,7 +293,7 @@ class _LoungesPageState extends State<LoungesPage> {
                     IconButton(
                       tooltip: 'Back',
                       onPressed: () => nav.maybePop(),
-                      icon: const Icon(Icons.arrow_back_rounded, color: VyseColors.textDim),
+                      icon: Icon(Icons.arrow_back_rounded, color: VyseColors.textDim),
                     ),
                   const SizedBox(width: 4),
                   Expanded(
@@ -335,8 +335,8 @@ class _LoungesPageState extends State<LoungesPage> {
                     decoration: InputDecoration(
                       counterText: '',
                       hintText: 'Search lounges',
-                      hintStyle: const TextStyle(color: VyseColors.textFaint),
-                      prefixIcon: const Icon(Icons.search_rounded, color: VyseColors.textFaint),
+                      hintStyle: TextStyle(color: VyseColors.textFaint),
+                      prefixIcon: Icon(Icons.search_rounded, color: VyseColors.textFaint),
                       filled: true,
                       fillColor: Colors.white.withValues(alpha: .05),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -387,12 +387,12 @@ class _LoungesPageState extends State<LoungesPage> {
       return [
         SliverPadding(
           padding: EdgeInsets.fromLTRB(side, 24, right, 0),
-          sliver: SliverToBoxAdapter(child: Text(_error!, style: const TextStyle(color: VyseColors.textDim))),
+          sliver: SliverToBoxAdapter(child: Text(_error!, style: TextStyle(color: VyseColors.textDim))),
         ),
       ];
     }
     if (_results == null) {
-      return const [
+      return [
         SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.only(top: 40),
@@ -410,7 +410,7 @@ class _LoungesPageState extends State<LoungesPage> {
           children: [
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: .7, color: VyseColors.textDim)),
+              child: Text(title, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: .7, color: VyseColors.textDim)),
             ),
             LayoutBuilder(
               builder: (context, c) {
@@ -444,7 +444,7 @@ class _LoungesPageState extends State<LoungesPage> {
           sliver: SliverToBoxAdapter(
             child: Text(
               searching ? 'No lounge like that. Make it yourself?' : 'Nobody has made a lounge yet. Be the first.',
-              style: const TextStyle(fontSize: 13.5, color: VyseColors.textDim),
+              style: TextStyle(fontSize: 13.5, color: VyseColors.textDim),
             ),
           ),
         ),
@@ -513,7 +513,7 @@ class LoungeCard extends StatelessWidget {
                 l.description.isEmpty ? l.topicName : l.description,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12.5, height: 1.35, color: VyseColors.textDim),
+                style: TextStyle(fontSize: 12.5, height: 1.35, color: VyseColors.textDim),
               ),
             ),
             Row(
@@ -528,7 +528,7 @@ class LoungeCard extends StatelessWidget {
                   const SizedBox(width: 12),
                   Container(width: 7, height: 7, decoration: BoxDecoration(color: presenceColor('online'), shape: BoxShape.circle)),
                   const SizedBox(width: 5),
-                  Text('${l.here} here', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: VyseColors.textFaint)),
+                  Text('${l.here} here', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: VyseColors.textFaint)),
                 ],
                 const Spacer(),
                 Flexible(
@@ -634,7 +634,7 @@ class _MakeLoungeState extends State<_MakeLounge> {
       const SizedBox(height: 12),
       PartyField(controller: _about, label: 'What it is about (optional)', hint: 'Scary films, old and new', maxLength: 200, onSubmit: _save),
       const SizedBox(height: 16),
-      const Padding(
+      Padding(
         padding: EdgeInsets.only(left: 4, bottom: 8),
         child: Text('Topic', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: VyseColors.textDim)),
       ),

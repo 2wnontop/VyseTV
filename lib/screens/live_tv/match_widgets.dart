@@ -7,7 +7,7 @@ import '../../data/live_tv/sports_schedule.dart';
 import '../../widgets/media_rows.dart';
 import '../../widgets/section_chrome.dart' show NetImage;
 
-const _tileBg = Color(0xFF0D0F18);
+Color get _tileBg => VyseColors.bg;
 
 String hhmm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 
@@ -73,7 +73,7 @@ class MatchCard extends StatelessWidget {
             if (m.leagueLogo != null) ...[TeamBadge(url: m.leagueLogo, size: 16), const SizedBox(width: 7)],
             Expanded(
               child: Text(m.league.name,
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: VyseColors.textFaint)),
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: VyseColors.textFaint)),
             ),
             if (live)
               LivePill(m.status)

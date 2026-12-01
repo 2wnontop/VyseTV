@@ -33,6 +33,8 @@ void main() {
 
   testWidgets('Home builds inside the shell, with data, and can be photographed', (t) async {
     await Bed.pumpShell(t);
+    // (Home builds its rows as the page comes near them)
+    await Bed.scrollHomeTo(t, find.byType(LandscapeCard));
     expect(find.byType(HomePage), findsOneWidget);
     expect(find.byType(LandscapeCard), findsWidgets);
     expect(find.text('Hot right now'), findsOneWidget);

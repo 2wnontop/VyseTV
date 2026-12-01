@@ -100,7 +100,7 @@ Future<T?> _showUsenetSheet<T>(BuildContext context, Widget child, {double maxWi
     builder: (context) => Dialog(
       backgroundColor: const Color(0xFF0B0D16),
       insetPadding: const EdgeInsets.all(24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: VyseColors.stroke)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: VyseColors.stroke)),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(constraints: BoxConstraints(maxWidth: maxWidth), child: child),
     ),
@@ -122,7 +122,7 @@ Future<(T,)?> _pickOne<T>(BuildContext context, {required String title, String? 
           child: _UOption(
             title: label,
             selected: v == current,
-            trailing: v == current ? const Icon(Icons.check_rounded, size: 18, color: VyseColors.accent) : null,
+            trailing: v == current ? Icon(Icons.check_rounded, size: 18, color: VyseColors.accent) : null,
             onTap: () => Navigator.of(ctx).pop((v,)),
           ),
         ),
@@ -137,7 +137,7 @@ Future<bool> _confirmUsenetDelete(BuildContext context) async =>
         backgroundColor: VyseColors.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('Delete source', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-        content: const Text('Remove this source, and its saved password or API key, from this device?', style: TextStyle(color: VyseColors.textDim, height: 1.4)),
+        content: Text('Remove this source, and its saved password or API key, from this device?', style: TextStyle(color: VyseColors.textDim, height: 1.4)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           TextButton(
@@ -172,7 +172,7 @@ class _UsenetNotice extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               "VyseTV connects to your indexers and Usenet providers straight from this device, with your own accounts. Nothing goes through a VyseTV server or anyone else's.",
               style: TextStyle(fontSize: 14, color: VyseColors.text, height: 1.4),
             ),
@@ -187,10 +187,10 @@ class _UsenetNotice extends StatelessWidget {
                       width: 5,
                       height: 5,
                       margin: const EdgeInsets.only(top: 8),
-                      decoration: const BoxDecoration(color: VyseColors.accent, shape: BoxShape.circle),
+                      decoration: BoxDecoration(color: VyseColors.accent, shape: BoxShape.circle),
                     ),
                     const SizedBox(width: 10),
-                    Expanded(child: Text(p, style: const TextStyle(fontSize: 13.5, color: VyseColors.textDim, height: 1.4))),
+                    Expanded(child: Text(p, style: TextStyle(fontSize: 13.5, color: VyseColors.textDim, height: 1.4))),
                   ],
                 ),
               ),
@@ -202,7 +202,7 @@ class _UsenetNotice extends StatelessWidget {
       TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
       TextButton(
         onPressed: () => Navigator.pop(context, true),
-        child: const Text('Turn on', style: TextStyle(fontWeight: FontWeight.w800, color: VyseColors.accent)),
+        child: Text('Turn on', style: TextStyle(fontWeight: FontWeight.w800, color: VyseColors.accent)),
       ),
     ],
   );
@@ -913,7 +913,7 @@ class _UCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -.4)),
-        if (subtitle != null) ...[const SizedBox(height: 5), Text(subtitle!, style: const TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.35))],
+        if (subtitle != null) ...[const SizedBox(height: 5), Text(subtitle!, style: TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.35))],
         const SizedBox(height: 14),
         DecoratedBox(
           decoration: BoxDecoration(color: _card, borderRadius: BorderRadius.circular(14), border: Border.all(color: VyseColors.stroke)),
@@ -923,7 +923,7 @@ class _UCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (var i = 0; i < children.length; i++) ...[
-                  if (i > 0) const Divider(height: 1, thickness: 1, color: VyseColors.stroke, indent: 10, endIndent: 10),
+                  if (i > 0) Divider(height: 1, thickness: 1, color: VyseColors.stroke, indent: 10, endIndent: 10),
                   children[i],
                 ],
               ],
@@ -972,7 +972,7 @@ class _UFold extends StatelessWidget {
                 children: [
                   Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, letterSpacing: -.2)),
                   const SizedBox(height: 3),
-                  Text(summary, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.3)),
+                  Text(summary, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.3)),
                 ],
               ),
             ),
@@ -980,7 +980,7 @@ class _UFold extends StatelessWidget {
             AnimatedRotation(
               turns: open ? .5 : 0,
               duration: Lean.time(const Duration(milliseconds: 200)),
-              child: const Icon(Icons.expand_more_rounded, color: VyseColors.textDim),
+              child: Icon(Icons.expand_more_rounded, color: VyseColors.textDim),
             ),
           ],
         ),
@@ -1009,14 +1009,14 @@ class _UFold extends StatelessWidget {
           children: [
             header,
             if (open) ...[
-              const Divider(height: 1, thickness: 1, color: VyseColors.stroke),
+              Divider(height: 1, thickness: 1, color: VyseColors.stroke),
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     for (var i = 0; i < children.length; i++) ...[
-                      if (i > 0) const Divider(height: 1, thickness: 1, color: VyseColors.stroke, indent: 10, endIndent: 10),
+                      if (i > 0) Divider(height: 1, thickness: 1, color: VyseColors.stroke, indent: 10, endIndent: 10),
                       children[i],
                     ],
                   ],
@@ -1053,7 +1053,7 @@ class _URow extends StatelessWidget {
             Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
             if (subtitle != null) ...[
               const SizedBox(height: 4),
-              Text(subtitle!, style: const TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.35)),
+              Text(subtitle!, style: TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.35)),
             ],
           ],
         );
@@ -1128,14 +1128,14 @@ class _USourceRow extends StatelessWidget {
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: on ? VyseColors.text : VyseColors.textDim),
                   ),
                   const SizedBox(height: 3),
-                  Text(subtitle, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.35)),
+                  Text(subtitle, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.35)),
                 ],
               ),
             ),
             const SizedBox(width: 10),
             _Kind(on ? 'On' : 'Off', on ? Icons.check_rounded : Icons.block_rounded),
             const SizedBox(width: 2),
-            const Icon(Icons.chevron_right_rounded, size: 20, color: VyseColors.textFaint),
+            Icon(Icons.chevron_right_rounded, size: 20, color: VyseColors.textFaint),
           ],
         ),
       ),
@@ -1163,7 +1163,7 @@ class _UAddRow extends StatelessWidget {
               width: 32,
               height: 32,
               decoration: BoxDecoration(color: VyseColors.accent.withValues(alpha: .15), shape: BoxShape.circle),
-              child: const Icon(Icons.add_rounded, size: 19, color: VyseColors.accent),
+              child: Icon(Icons.add_rounded, size: 19, color: VyseColors.accent),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -1173,7 +1173,7 @@ class _UAddRow extends StatelessWidget {
                 children: [
                   Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 3),
-                  Text(subtitle, style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.35)),
+                  Text(subtitle, style: TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.35)),
                 ],
               ),
             ),
@@ -1224,7 +1224,7 @@ class _UBanner extends StatelessWidget {
         children: [
           Icon(icon, size: 19, color: color),
           const SizedBox(width: 12),
-          Expanded(child: Text(text, style: const TextStyle(fontSize: 13.5, color: VyseColors.text, height: 1.4))),
+          Expanded(child: Text(text, style: TextStyle(fontSize: 13.5, color: VyseColors.text, height: 1.4))),
         ],
       ),
     );
@@ -1243,7 +1243,7 @@ class _UDialog extends StatelessWidget {
   Widget build(BuildContext context) => Dialog(
     backgroundColor: VyseColors.surfaceHi,
     insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: VyseColors.stroke)),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: VyseColors.stroke)),
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 460),
       child: Padding(
@@ -1259,7 +1259,7 @@ class _UDialog extends StatelessWidget {
             if (subtitle != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
-                child: Text(subtitle!, style: const TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.35)),
+                child: Text(subtitle!, style: TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.35)),
               ),
             const SizedBox(height: 12),
             Flexible(
@@ -1320,7 +1320,7 @@ class _UOption extends StatelessWidget {
                   ),
                   if (subtitle != null) ...[
                     const SizedBox(height: 2),
-                    Text(subtitle!, style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.3)),
+                    Text(subtitle!, style: TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.3)),
                   ],
                 ],
               ),
@@ -1329,7 +1329,7 @@ class _UOption extends StatelessWidget {
               const SizedBox(width: 10),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 140),
-                child: Text(value!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: VyseColors.textDim)),
+                child: Text(value!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: VyseColors.textDim)),
               ),
             ],
             if (trailing != null) ...[const SizedBox(width: 10), trailing!],
@@ -1427,7 +1427,7 @@ class _USheetBody extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -.4)),
-            if (subtitle != null) ...[const SizedBox(height: 6), Text(subtitle!, style: const TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.4))],
+            if (subtitle != null) ...[const SizedBox(height: 6), Text(subtitle!, style: TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.4))],
           ],
         ),
       ),
@@ -1514,7 +1514,7 @@ class _UField extends StatelessWidget {
     children: [
       Padding(
         padding: const EdgeInsets.only(left: 2, bottom: 6),
-        child: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: VyseColors.textDim)),
+        child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: VyseColors.textDim)),
       ),
       TextField(
         controller: controller,
@@ -1530,7 +1530,7 @@ class _UField extends StatelessWidget {
         cursorColor: VyseColors.accent,
         decoration: InputDecoration(
           hintText: hint,
-          hintStyle: const TextStyle(color: VyseColors.textFaint, fontSize: 14),
+          hintStyle: TextStyle(color: VyseColors.textFaint, fontSize: 14),
           isDense: true,
           filled: true,
           fillColor: Colors.white.withValues(alpha: .05),
@@ -1544,8 +1544,8 @@ class _UField extends StatelessWidget {
                   onPressed: onReveal,
                   icon: Icon(obscure ? Icons.visibility_rounded : Icons.visibility_off_rounded),
                 ),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: VyseColors.stroke)),
-          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: VyseColors.stroke)),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: VyseColors.stroke)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: VyseColors.stroke)),
           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: VyseColors.accent.withValues(alpha: .7), width: 1.5)),
         ),
       ),
@@ -1568,7 +1568,7 @@ class _UPhoneRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: VyseColors.accent.withValues(alpha: .35)),
       ),
-      child: const Row(
+      child: Row(
         children: [
           Icon(Icons.qr_code_2_rounded, size: 22, color: VyseColors.accent),
           SizedBox(width: 12),
@@ -1727,7 +1727,7 @@ class _UProviderEditorState extends State<_UProviderEditor> {
         _UField(controller: _port, label: 'Port', hint: '563', keyboard: TextInputType.number, formatters: digits, maxLength: 5),
         Row(
           children: [
-            const Expanded(
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
@@ -1745,7 +1745,7 @@ class _UProviderEditorState extends State<_UProviderEditor> {
         _UField(controller: _user, label: 'Username', maxLength: 500),
         _UField(controller: _pass, label: 'Password', obscure: !_reveal, onReveal: () => setState(() => _reveal = !_reveal), maxLength: 500),
         _UField(controller: _conn, label: 'Connection allowance', hint: '20', keyboard: TextInputType.number, formatters: digits, maxLength: 4, last: true, onSubmitted: _save),
-        const Text(
+        Text(
           "How many connections your account allows at once (1 to 4096). Tune connections, in the provider's options once it is saved, finds the number that works best.",
           style: TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.35),
         ),
@@ -1900,7 +1900,7 @@ class _UIndexerEditorState extends State<_UIndexerEditor> {
         _UField(controller: _key, label: 'API key', obscure: !_reveal, onReveal: () => setState(() => _reveal = !_reveal), maxLength: 500, last: true, onSubmitted: _save),
         LayoutBuilder(
           builder: (context, c) {
-            final words = const Column(
+            final words = Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1981,7 +1981,7 @@ class _UUserAgentDialogState extends State<_UUserAgentDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(widget.subtitle, style: const TextStyle(color: VyseColors.textDim, height: 1.4)),
+            Text(widget.subtitle, style: TextStyle(color: VyseColors.textDim, height: 1.4)),
             const SizedBox(height: 14),
             TextField(
               controller: _text,
@@ -1998,7 +1998,7 @@ class _UUserAgentDialogState extends State<_UUserAgentDialog> {
               decoration: InputDecoration(
                 labelText: 'User-Agent',
                 hintText: UsenetPlay.defaultUserAgent,
-                hintStyle: const TextStyle(color: VyseColors.textFaint, fontSize: 14),
+                hintStyle: TextStyle(color: VyseColors.textFaint, fontSize: 14),
                 errorText: _error,
                 errorMaxLines: 2,
               ),
@@ -2036,7 +2036,7 @@ class _UBlock extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     children: [
       Text(title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
-      if (subtitle != null) ...[const SizedBox(height: 4), Text(subtitle!, style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.35))],
+      if (subtitle != null) ...[const SizedBox(height: 4), Text(subtitle!, style: TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.35))],
       if (child != null) ...[const SizedBox(height: 10), child!],
     ],
   );
@@ -2063,7 +2063,7 @@ class _UChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (on) ...[const Icon(Icons.check_rounded, size: 14, color: VyseColors.accent), const SizedBox(width: 5)],
+          if (on) ...[Icon(Icons.check_rounded, size: 14, color: VyseColors.accent), const SizedBox(width: 5)],
           Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: on ? VyseColors.text : VyseColors.textDim)),
         ],
       ),
@@ -2088,7 +2088,7 @@ class _UListRow extends StatelessWidget {
       height: 30,
       alignment: Alignment.center,
       decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), color: VyseColors.accent.withValues(alpha: .16)),
-      child: Text('$number', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: VyseColors.accent)),
+      child: Text('$number', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: VyseColors.accent)),
     );
     Widget words(bool hovered) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -2100,7 +2100,7 @@ class _UListRow extends StatelessWidget {
           Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
           if (subtitle != null) ...[
             const SizedBox(height: 2),
-            Text(subtitle!, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: VyseColors.textDim, height: 1.3)),
+            Text(subtitle!, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: VyseColors.textDim, height: 1.3)),
           ],
         ],
       ),
@@ -2717,7 +2717,7 @@ class _URuleEditorState extends State<_URuleEditor> {
           )
         else ...[
           _UField(controller: _minimum, label: 'Minimum remaining results', hint: '0', keyboard: TextInputType.number, formatters: digits, maxLength: 3),
-          const Text(
+          Text(
             '0 applies the filter strictly. Higher keeps what there is when filtering would leave fewer releases than this. Releases known to fail never count.',
             style: TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.35),
           ),
@@ -2732,7 +2732,7 @@ class _URuleEditorState extends State<_URuleEditor> {
               children: [
                 Row(
                   children: [
-                    Expanded(child: Text('Condition ${i + 1}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: VyseColors.textDim))),
+                    Expanded(child: Text('Condition ${i + 1}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: VyseColors.textDim))),
                     if (_conditions.length > 1)
                       _IconAction(
                         icon: Icons.close_rounded,
@@ -2784,7 +2784,7 @@ class _URuleEditorState extends State<_URuleEditor> {
               }),
             ),
           ),
-        const Text(UsenetProfileJson.valuesHint, style: TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.4)),
+        Text(UsenetProfileJson.valuesHint, style: TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.4)),
       ],
       footer: [if (_error != null) _UMessage(_error!, bad: true)],
       actions: [

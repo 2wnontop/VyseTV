@@ -64,7 +64,7 @@ class _PhoneEditDialogState extends State<_PhoneEditDialog> {
                     children: [
                       const Text('Edit on your phone', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -.4)),
                       const SizedBox(height: 8),
-                      const Text(
+                      Text(
                         "Scan the code with your phone's camera and change any setting there. "
                         "Your phone doesn't need to be on the same Wi-Fi.",
                         style: TextStyle(fontSize: 14, color: VyseColors.textDim, height: 1.45),
@@ -74,10 +74,10 @@ class _PhoneEditDialogState extends State<_PhoneEditDialog> {
                         Text.rich(
                           TextSpan(children: [
                             const TextSpan(text: 'Or open '),
-                            TextSpan(text: _session.pageShort, style: const TextStyle(color: VyseColors.text, fontWeight: FontWeight.w700)),
+                            TextSpan(text: _session.pageShort, style: TextStyle(color: VyseColors.text, fontWeight: FontWeight.w700)),
                             const TextSpan(text: ' and type'),
                           ]),
-                          style: const TextStyle(fontSize: 13.5, color: VyseColors.textDim),
+                          style: TextStyle(fontSize: 13.5, color: VyseColors.textDim),
                         ),
                         const SizedBox(height: 6),
                         Text(
@@ -105,7 +105,7 @@ class _PhoneEditDialogState extends State<_PhoneEditDialog> {
                               padding: const EdgeInsets.only(left: 8),
                               child: DpadStart(
                                 child: FilledButton(
-                                  style: FilledButton.styleFrom(backgroundColor: VyseColors.accent, foregroundColor: Colors.black),
+                                  style: FilledButton.styleFrom(backgroundColor: VyseColors.accent, foregroundColor: VyseColors.onAccent),
                                   onPressed: _session.start,
                                   child: Text(link == PhoneLink.ended ? 'New code' : 'Try again', style: const TextStyle(fontWeight: FontWeight.w800)),
                                 ),
@@ -137,13 +137,13 @@ class _QrBox extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     width: _size,
     height: _size,
-    decoration: BoxDecoration(color: url == null ? Colors.white.withValues(alpha: .06) : Colors.white, borderRadius: BorderRadius.circular(16)),
+    decoration: BoxDecoration(color: url == null ? VyseColors.ink.withValues(alpha: .06) : Colors.white, borderRadius: BorderRadius.circular(16)),
     padding: const EdgeInsets.all(12),
     child: url == null
         ? Center(
             child: busy
                 ? const SizedBox.square(dimension: 26, child: CircularProgressIndicator(strokeWidth: 2.5))
-                : const Icon(Icons.qr_code_2_rounded, size: 64, color: VyseColors.textFaint),
+                : Icon(Icons.qr_code_2_rounded, size: 64, color: VyseColors.textFaint),
           )
         : QrImageView(
             data: url!,
@@ -188,7 +188,7 @@ class _Status extends StatelessWidget {
           const SizedBox(height: 6),
           Padding(
             padding: const EdgeInsets.only(left: 18),
-            child: Text('Last change: $lastChange', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: VyseColors.textDim)),
+            child: Text('Last change: $lastChange', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: VyseColors.textDim)),
           ),
         ],
       ],

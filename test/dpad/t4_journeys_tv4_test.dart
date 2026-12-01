@@ -112,16 +112,19 @@ void main() {
     final node = FocusManager.instance.primaryFocus!;
     final card = find.byWidgetPredicate((w) => w is Focus && identical(w.focusNode, node));
     final chrome = t.renderObject<RenderFocusChrome>(find.descendant(of: card, matching: find.byType(FocusChrome)).first);
-    final portrait = t.renderObject<RenderBox>(find.descendant(of: card, matching: find.byType(AnimatedContainer)).first);
-    expect(portrait.size, const Size(104, 140));
+    // (the TV look: TV M3's card, the portrait in a 2:3 frame with the name and role under it)
+    final portrait = t.renderObject<RenderBox>(find.descendant(of: card, matching: find.byType(ClipRRect)).first);
+    expect(portrait.size, const Size(124, 186));
     final drawn = MatrixUtils.transformRect(portrait.getTransformTo(chrome), Offset.zero & portrait.size);
     final ring = chrome.shape!.inset.deflateRect(Offset.zero & chrome.size);
     debugPrint('card ${chrome.size}, portrait as drawn $drawn, ring $ring');
-    expect(drawn.width, greaterThan(104), reason: 'the portrait grows a little under focus, as under a mouse');
+    // (TV M3's card grows by a tenth as FocusChrome paints it, a paint-only scale the ring
+    // shares: here the frame and the ring are measured before it)
+    expect(drawn.width, 124);
     for (final (a, b) in [(ring.left, drawn.left), (ring.top, drawn.top), (ring.right, drawn.right), (ring.bottom, drawn.bottom)]) {
       expect(a, closeTo(b, .5), reason: 'the ring sits on the portrait’s edge ($ring against $drawn)');
     }
-    expect(chrome.shape!.radius, BorderRadius.circular(14), reason: 'with the portrait’s corners');
+    expect(chrome.shape!.radius, BorderRadius.circular(12), reason: 'with the frame’s corners (TV M3 cards: 12 dp)');
     await Bed.picture(t, 'tv4/cast_ring');
   }, variant: tv);
 

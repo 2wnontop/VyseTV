@@ -21,7 +21,9 @@ Future<void> _openProfile(WidgetTester t) async {
   final phone = OnScreens.current.size.width < 640;
   if (phone) {
     final item = find.descendant(of: find.byType(BottomBar), matching: find.text('Profile'));
-    await t.scrollUntilVisible(item, 200, scrollable: find.descendant(of: find.byType(BottomBar), matching: find.byType(Scrollable)));
+    // (the sliding bar: slid along to it; the bar with More has it in view)
+    final bar = find.descendant(of: find.byType(BottomBar), matching: find.byType(Scrollable));
+    if (bar.evaluate().isNotEmpty) await t.scrollUntilVisible(item, 200, scrollable: bar);
     await t.tap(item);
   } else {
     await t.tap(find.descendant(of: find.byType(SideRail), matching: find.byType(Avatar)));

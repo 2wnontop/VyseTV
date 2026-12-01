@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show Random;
 import 'dart:typed_data';
 
 import '../../core/platform/tizen_tv.dart' show LinuxTv;
@@ -58,13 +59,23 @@ class StreamProxy {
 
   final _folders = <String, String>{}; // token → a downloaded stream's folder
 
+  /// A random secret at the start of every address this relay hands out. 127.0.0.1 keeps other
+  /// devices out, but any other app on this device could still reach the port and have the relay
+  /// fetch whatever it liked; without the key it gets a 404.
+  static final String _key = () {
+    final r = Random.secure();
+    return base64Url.encode(List<int>.generate(24, (_) => r.nextInt(256))).replaceAll('=', '');
+  }();
+
+  static String _root(int port) => 'http://127.0.0.1:$port/$_key';
+
   /// An address the player can open for a stream saved in [dir] (its playlists and pieces, with
   /// the names they have on disk): `<answer>/index.m3u8`. Served from this device only.
   Future<String> serveFolder(String dir) async {
     final s = await _start();
     final token = _enc(dir);
     _folders[token] = dir;
-    return 'http://127.0.0.1:${s.port}/files/$token';
+    return '${_root(s.port)}/files/$token';
   }
 
   Future<HttpServer> _start() => _starting ??= () async {
@@ -77,7 +88,7 @@ class StreamProxy {
   Future<String> wrap(String url, {double? from}) async {
     final s = await _start();
     RelayLog.instance.start();
-    return 'http://127.0.0.1:${s.port}/hls/${_enc(url)}.m3u8${from == null ? '' : '?from=${from.toStringAsFixed(3)}'}';
+    return '${_root(s.port)}/hls/${_enc(url)}.m3u8${from == null ? '' : '?from=${from.toStringAsFixed(3)}'}';
   }
 
   /// Whether the pieces of a playlist get a file ending in their address here (`.ts`, `.m4s`,
@@ -180,7 +191,7 @@ class StreamProxy {
     if (!text.contains('#EXT-X-ENDLIST') || text.contains('#EXT-X-BYTERANGE')) return null;
     if ('#EXT-X-MAP'.allMatches(text).length != 1 || RegExp(r'#EXT-X-KEY:.*METHOD=(?!NONE)').hasMatch(text)) return null;
     final base = Uri.parse(url);
-    String piped(String u) => 'http://127.0.0.1:$port/seg/${_enc(base.resolve(u).toString())}';
+    String piped(String u) => '${_root(port)}/seg/${_enc(base.resolve(u).toString())}';
     final out = <String>[];
     double? dur;
     for (final raw in const LineSplitter().convert(text)) {
@@ -253,7 +264,16 @@ class StreamProxy {
   // ── routes ──
 
   Future<void> _handle(HttpRequest req) async {
-    final seg = req.uri.pathSegments;
+    final all = req.uri.pathSegments;
+    // (no key, no answer: see [_key])
+    if (all.isEmpty || all.first != _key) {
+      req.response.statusCode = HttpStatus.notFound;
+      try {
+        await req.response.close();
+      } catch (_) {}
+      return;
+    }
+    final seg = all.sublist(1);
     final log = RelayLog.instance;
     try {
       // (an address's own name is base64url, which has no dot: what follows one is the ending a
@@ -294,10 +314,10 @@ class StreamProxy {
     final q = from == null ? '' : '?from=${from.toStringAsFixed(3)}';
     // (on a TV a subtitle rendition says it is one, so its pieces are named as WebVTT)
     String hls(String u, {bool sub = false}) =>
-        'http://127.0.0.1:$port/hls/${_enc(u)}.m3u8$q${sub && namesPieces ? '${q.isEmpty ? '?' : '&'}sub=1' : ''}';
+        '${_root(port)}/hls/${_enc(u)}.m3u8$q${sub && namesPieces ? '${q.isEmpty ? '?' : '&'}sub=1' : ''}';
     final fmp4 = text.contains('#EXT-X-MAP');
     String piped(String u, {bool init = false, bool key = false}) =>
-        'http://127.0.0.1:$port/seg/${_enc(u)}${namesPieces ? pieceEnding(u, fmp4: fmp4, init: init, key: key, subtitles: subtitles) : ''}';
+        '${_root(port)}/seg/${_enc(u)}${namesPieces ? pieceEnding(u, fmp4: fmp4, init: init, key: key, subtitles: subtitles) : ''}';
     final own = _hosts[base.host];
     String abs(String u) {
       final r = base.resolve(u).toString();

@@ -43,7 +43,7 @@ class PartyRoomsPanel extends StatelessWidget {
   /// Beside the page ([panel]): what comes above the rooms in the same scroll (the lounges).
   final Widget? above;
 
-  static const _bg = Color(0xFF0A0B13);
+  static Color get _bg => VyseColors.bg;
 
   Future<void> _join(BuildContext context, PartyRoom r) async {
     final nav = Navigator.of(context);
@@ -72,20 +72,20 @@ class PartyRoomsPanel extends StatelessWidget {
             Expanded(
               child: Text(
                 'ROOMS — ${rooms.length}',
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .7, color: VyseColors.textDim),
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .7, color: VyseColors.textDim),
               ),
             ),
             IconButton(
               tooltip: 'Join with an invite code',
               visualDensity: VisualDensity.compact,
               onPressed: () => showJoinCodeDialog(context),
-              icon: const Icon(Icons.vpn_key_outlined, size: 18, color: VyseColors.textDim),
+              icon: Icon(Icons.vpn_key_outlined, size: 18, color: VyseColors.textDim),
             ),
             IconButton(
               tooltip: 'Create a room',
               visualDensity: VisualDensity.compact,
               onPressed: () => showCreateRoomDialog(context),
-              icon: const Icon(Icons.add_rounded, size: 22, color: VyseColors.text),
+              icon: Icon(Icons.add_rounded, size: 22, color: VyseColors.text),
             ),
           ],
         ),
@@ -93,7 +93,7 @@ class PartyRoomsPanel extends StatelessWidget {
       final rows = [
         for (final r in rooms) _RoomRow(room: r, onTap: () => _join(context, r)),
         if (rooms.isEmpty)
-          const Padding(
+          Padding(
             padding: EdgeInsets.fromLTRB(8, 4, 8, 8),
             child: Text(
               'No rooms right now. Make one with + and your friends can hop in: voice, chat and watching together.',
@@ -138,7 +138,7 @@ class _RoomRow extends StatelessWidget {
           duration: const Duration(milliseconds: 120),
           padding: const EdgeInsets.fromLTRB(8, 7, 8, 7),
           decoration: BoxDecoration(
-            color: mine ? VyseColors.accent.withValues(alpha: hovered ? .2 : .14) : Colors.white.withValues(alpha: hovered ? .06 : 0),
+            color: mine ? VyseColors.accent.withValues(alpha: hovered ? .2 : .14) : VyseColors.ink.withValues(alpha: hovered ? .06 : 0),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Opacity(
@@ -161,7 +161,7 @@ class _RoomRow extends StatelessWidget {
                     const SizedBox(width: 8),
                     Text(
                       '${r.size}/${r.limit}',
-                      style: const TextStyle(fontSize: 11.5, color: VyseColors.textFaint, fontWeight: FontWeight.w700),
+                      style: TextStyle(fontSize: 11.5, color: VyseColors.textFaint, fontWeight: FontWeight.w700),
                     ),
                   ],
                 ),
@@ -195,7 +195,7 @@ class _RoomRow extends StatelessWidget {
                             m.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim, fontWeight: FontWeight.w600),
+                            style: TextStyle(fontSize: 12.5, color: VyseColors.textDim, fontWeight: FontWeight.w600),
                           ),
                         ),
                         if (m.owner) ...[const SizedBox(width: 4), const Icon(Icons.workspace_premium_rounded, size: 12, color: VyseColors.star)],
@@ -292,7 +292,7 @@ class _CreateRoomState extends State<_CreateRoom> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(12),
-                    color: Colors.white.withValues(alpha: _private == priv ? .1 : (hovered ? .05 : .03)),
+                    color: VyseColors.ink.withValues(alpha: _private == priv ? .1 : (hovered ? .05 : .03)),
                     border: Border.all(
                       color: _private == priv ? VyseColors.accent.withValues(alpha: .7) : VyseColors.stroke,
                       width: _private == priv ? 1.5 : 1,
@@ -307,7 +307,7 @@ class _CreateRoomState extends State<_CreateRoom> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
-                            Text(body, style: const TextStyle(fontSize: 11.5, color: VyseColors.textDim)),
+                            Text(body, style: TextStyle(fontSize: 11.5, color: VyseColors.textDim)),
                           ],
                         ),
                       ),
@@ -367,7 +367,7 @@ Future<int?> showRoomSizeDialog(BuildContext context, PartyRoom room) {
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: VyseColors.accent, foregroundColor: Colors.black),
+            style: FilledButton.styleFrom(backgroundColor: VyseColors.accent, foregroundColor: VyseColors.onAccent),
             onPressed: () => Navigator.pop(ctx, n),
             child: const Text('Save', style: TextStyle(fontWeight: FontWeight.w800)),
           ),
@@ -474,11 +474,11 @@ class PartySheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Dialog(
-    backgroundColor: const Color(0xFF0B0D16),
+    backgroundColor: VyseColors.bg,
     insetPadding: const EdgeInsets.all(20),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(20),
-      side: const BorderSide(color: VyseColors.stroke),
+      side: BorderSide(color: VyseColors.stroke),
     ),
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 460),
@@ -490,7 +490,7 @@ class PartySheet extends StatelessWidget {
           children: [
             Text(title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
             const SizedBox(height: 4),
-            Text(subtitle, style: const TextStyle(fontSize: 13, color: VyseColors.textDim)),
+            Text(subtitle, style: TextStyle(fontSize: 13, color: VyseColors.textDim)),
             const SizedBox(height: 18),
             ...children,
             if (error != null) ...[
@@ -506,7 +506,7 @@ class PartySheet extends StatelessWidget {
                 const Spacer(),
                 TextButton(
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('Cancel', style: TextStyle(color: VyseColors.textDim)),
+                  child: Text('Cancel', style: TextStyle(color: VyseColors.textDim)),
                 ),
                 const SizedBox(width: 6),
                 FilledButton(
@@ -555,7 +555,7 @@ class PartyField extends StatelessWidget {
         padding: const EdgeInsets.only(left: 4, bottom: 6),
         child: Text(
           label,
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: VyseColors.textDim),
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: VyseColors.textDim),
         ),
       ),
       TextField(
@@ -570,13 +570,13 @@ class PartyField extends StatelessWidget {
         decoration: InputDecoration(
           counterText: '',
           hintText: hint,
-          hintStyle: const TextStyle(color: VyseColors.textFaint),
+          hintStyle: TextStyle(color: VyseColors.textFaint),
           filled: true,
-          fillColor: Colors.white.withValues(alpha: .05),
+          fillColor: VyseColors.ink.withValues(alpha: .05),
           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
-            borderSide: BorderSide(color: Colors.white.withValues(alpha: .06)),
+            borderSide: BorderSide(color: VyseColors.ink.withValues(alpha: .06)),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),

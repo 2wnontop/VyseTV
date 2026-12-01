@@ -122,14 +122,14 @@ class _MemberMenuState extends State<_MemberMenu> {
                   children: [
                     Text(m.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 2),
-                    Text(status, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim)),
+                    Text(status, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VyseColors.textDim)),
                   ],
                 ),
               ),
               IconButton(
                 tooltip: 'Profile',
                 onPressed: () => _then(() => showPartyProfile(context, m.id)),
-                icon: const Icon(Icons.person_outline_rounded, size: 21, color: VyseColors.textDim),
+                icon: Icon(Icons.person_outline_rounded, size: 21, color: VyseColors.textDim),
               ),
             ],
           ),
@@ -137,7 +137,7 @@ class _MemberMenuState extends State<_MemberMenu> {
           // their volume, for you only
           Container(
             padding: const EdgeInsets.fromLTRB(6, 6, 14, 6),
-            decoration: BoxDecoration(color: Colors.white.withValues(alpha: .04), borderRadius: BorderRadius.circular(14)),
+            decoration: BoxDecoration(color: VyseColors.ink.withValues(alpha: .04), borderRadius: BorderRadius.circular(14)),
             child: Row(
               children: [
                 // (with a D-pad the slider beside it is the stop: Left and Right are their
@@ -159,7 +159,7 @@ class _MemberMenuState extends State<_MemberMenu> {
                     data: SliderTheme.of(context).copyWith(
                       trackHeight: 4,
                       activeTrackColor: VyseColors.accent,
-                      inactiveTrackColor: Colors.white.withValues(alpha: .12),
+                      inactiveTrackColor: VyseColors.ink.withValues(alpha: .12),
                       thumbColor: Colors.white,
                       overlayColor: VyseColors.accent.withValues(alpha: .15),
                       thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
@@ -205,7 +205,7 @@ class _MemberMenuState extends State<_MemberMenu> {
                 ? _Action(icon: Icons.smart_display_outlined, label: 'Take back play/pause', onTap: () => _then(() => widget.onControl(false)))
                 : _Action(icon: Icons.smart_display_rounded, label: 'Let them play/pause', onTap: () => _then(() => widget.onControl(true))),
             _Action(icon: Icons.workspace_premium_rounded, label: 'Make owner', onTap: () => _then(widget.onOwner)),
-            const Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Divider(height: 1, color: VyseColors.stroke)),
+            Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Divider(height: 1, color: VyseColors.stroke)),
             _Action(icon: Icons.person_remove_rounded, label: 'Remove from room', danger: true, onTap: () => _then(widget.onKick)),
           ],
           _Action(
@@ -237,7 +237,7 @@ class _Action extends StatelessWidget {
         height: 46,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
-          color: hovered ? (danger ? _red.withValues(alpha: .08) : Colors.white.withValues(alpha: .06)) : Colors.transparent,
+          color: hovered ? (danger ? _red.withValues(alpha: .08) : VyseColors.ink.withValues(alpha: .06)) : Colors.transparent,
           borderRadius: BorderRadius.circular(12),
         ),
         child: Row(

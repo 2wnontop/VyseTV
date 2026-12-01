@@ -6,16 +6,26 @@ import '../core/platform/platform_detector.dart' show PlatformDetector;
 /// One look for the app: the accent shown on the Appearance cards and the ambient glow the shell
 /// lays over every page. [glow] null keeps each page's own haze untouched.
 class AppTheme {
-  const AppTheme(this.id, this.name, this.blurb, this.color, {this.glow = true});
+  const AppTheme(this.id, this.name, this.blurb, this.color, {this.glow = true, this.solidColor, this.solidBlurb});
   final String id;
   final String name;
   final String blurb;
   final Color color;
   final bool glow;
+
+  /// In the Solid style ([AppSettings.themeStyle]): its own colour and words, where they differ.
+  final Color? solidColor;
+  final String? solidBlurb;
+
+  /// Its colour and words in the style picked.
+  Color get swatch => AppSettings.solidStyle ? (solidColor ?? color) : color;
+  String get about => AppSettings.solidStyle ? (solidBlurb ?? blurb) : blurb;
 }
 
 const appThemes = [
-  AppTheme('vyse', 'Vyse', 'Amber light, violet haze', Color(0xFFFFA53A), glow: false),
+  // VyseTV's own: amber on deep navy, a violet haze. In the Solid style: your system's colours
+  // (Material You), or monochrome like the logo, and on a TV the logo's white on dark.
+  AppTheme('vyse', 'Vyse', 'Amber light, violet haze', Color(0xFFFFA53A), glow: false, solidColor: Color(0xFFF1F1F1), solidBlurb: 'Your system colours, or monochrome like the logo'),
   AppTheme('crimson', 'Crimson', 'Low red glow, like a cinema', Color(0xFFE5383B)),
   AppTheme('abyss', 'Abyss', 'Deep navy, blue haze', Color(0xFF3B82F6)),
   AppTheme('amber', 'Amber', 'Warm gold undertones', Color(0xFFF59E0B)),
@@ -49,6 +59,24 @@ class AppSettings {
   // Appearance
   static final themeId = Setting<String>('look.theme', 'vyse');
   static AppTheme get theme => appThemes.firstWhere((t) => t.id == themeId.value, orElse: () => appThemes.first);
+
+  /// Dark (the default), light, or as the system is: 'dark', 'light' or 'system'. A TV is always
+  /// dark.
+  static final themeMode = Setting<String>('look.mode', 'dark');
+
+  /// How a theme colours the app: 'glow' (VyseTV's own: deep navy, the theme's colour in the
+  /// accents and as a light glowing behind the pages) or 'solid' (the whole app in the theme's
+  /// colours, Material You's tones, no glow).
+  static final themeStyle = Setting<String>('look.style', 'glow');
+  static bool get solidStyle => themeStyle.value == 'solid';
+
+  /// A phone's navbar: 'slide' (every section in a bar that slides sideways) or 'more' (the
+  /// first few, and the rest behind More).
+  static final phoneNav = Setting<String>('look.phoneNav', 'slide');
+
+  /// The size of the whole interface, in percent of its own (Settings > Appearance > Interface
+  /// size): a zoom, for a screen where everything is too small or too big.
+  static final uiScale = Setting<int>('device.scale', 100);
 
   /// The navbar: section ids in your order ('' = the default order) and the ones you hid, both
   /// comma-separated. Read and written through NavLayout (core/nav_sections.dart).
@@ -168,6 +196,10 @@ class AppSettings {
   // Media3 hands a video it can't play to mpv, which carries on from the same spot (on unless
   // turned off). Read through PlayerEngine.handOver.
   static final mpvHandOver = Setting<bool>('device.handOver', true);
+  // A Samsung TV: film files (a torrent's, a link's) play through the TV converter
+  // (core/platform/tv_converter.dart), which hands the TV's player what it plays best. Off: the
+  // file goes to the TV's player as it is. Read by PlayerTizen.
+  static final tvConverter = Setting<bool>('device.tvConverter', true);
   // How Media3 decodes video on an Android TV: 'auto' (the TV's own decoders, and FFmpeg in the
   // app for what they can't decode, up to 1080p), 'hardware' or 'software'. Read through
   // PlayerEngine.videoDecoding.
@@ -252,14 +284,14 @@ class AppSettings {
   static final discordTitles = Setting<bool>('device.discord.titles', true);
 
   static List<Setting<Object?>> get _all => [
-        displayName, avatarUrl, avatarLabel, themeId, navOrder, navOff,
+        displayName, avatarUrl, avatarLabel, themeId, themeMode, themeStyle, phoneNav, uiScale, navOrder, navOff,
         homeCards, homeCardSize, homeHero, homeCategories, homeLogos, homeNames,
         addons, streamingMode, autoNext, autoplayBest, autoplayOrder, autoplayRest, autoSubtitles, seekSeconds, skipButtonsOff, p2pStreaming, sourceOrder, sourcesOff, trackAniList, trackRewatches, simklScrobble, simklList, simklHistory,
         traktScrobble, traktList, traktHistory,
         subtitleLanguage, autoSyncSubtitles, subtitleSize, subtitleColor,
         subtitleBackground, subtitleFont, subtitleBold, subtitleItalic, subtitleBackColor, subtitleOutline, subtitleOutlineColor,
         subtitleShadow, subtitleShadowColor, subtitleBlur, subtitleSpacing, subtitleTop, subtitleLift, subtitleOnPicture, subtitleAss,
-        audioDelayMs, audioPassthrough, audioChannels, hdrOutput, matchRefreshRate, playerEngine, mpvHandOver, videoDecoding, leanMotion, frameTiming, renderer, pictureShape, playSideways, volumeLevelling,
+        audioDelayMs, audioPassthrough, audioChannels, hdrOutput, matchRefreshRate, playerEngine, mpvHandOver, tvConverter, videoDecoding, leanMotion, frameTiming, renderer, pictureShape, playSideways, volumeLevelling,
         upscaler, ambientLight, partyLibrary, musicAutoplay, debridProvider, debridOn, updateAuto, updateSkipped, addonsRefreshed,
         torrentMemory, torrentPreload, torrentConnections, torrentUpload, torrentTrackers, publicTrackers, myListGrid, myListSort, partyMembers, partySounds, partyMuted, animeAdult, animeAudio,
         usenetAllowPrivate, usenetSearchUserAgent, usenetDownloadUserAgent, usenetFallback, usenetFallbackMax, usenetHoleFilling, usenetMaxMissing,

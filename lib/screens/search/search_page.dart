@@ -8,6 +8,7 @@ import '../../core/layout.dart';
 import '../../core/nav.dart';
 import '../../core/theme.dart';
 import '../../core/lean.dart';
+import '../../core/tv_theme.dart';
 import '../../dpad/dpad_root.dart' show backBindings;
 import '../../dpad/dpad_traversal.dart';
 import '../../dpad/input_mode_tracker.dart';
@@ -19,6 +20,8 @@ import '../../widgets/voice_search.dart';
 import '../../widgets/media_rows.dart';
 import '../../widgets/page_scrollbar.dart';
 import '../../widgets/section_chrome.dart' show NetImage;
+import '../../widgets/m3.dart';
+import '../../widgets/tv.dart';
 import '../../data/trackers/tracker_hub.dart';
 import 'open_link.dart';
 import '../home/addon_home.dart' show AddonGenreGrid, NoMetadata, afterBuild;
@@ -140,6 +143,11 @@ class _SearchPageState extends State<SearchPage> {
     final phone = Layout.isPhone(context);
     final inset = Layout.inset(context);
     final top = Layout.topChrome(context) + (phone ? 12 : 34);
+    final body = switch (_link) {
+      final link? => _LinkCard(key: ValueKey('link/${link.isMagnet ? link.magnet!.hash : link.url}'), link: link, onPlay: () => _open(link)),
+      _ when _query.isEmpty => _Idle(key: const ValueKey('idle'), onPick: _searchFor),
+      _ => _Results(key: ValueKey('q/$_query'), query: _query, onPick: _searchFor),
+    };
 
     // opened over another page (a Stremio link's search): a way back, as on Discover
     final pushed = widget.query != null && Navigator.of(context).canPop();
@@ -178,25 +186,24 @@ class _SearchPageState extends State<SearchPage> {
               ),
             ),
             SliverToBoxAdapter(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 380),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                transitionBuilder: (child, a) => FadeTransition(
-                  opacity: a,
-                  child: SlideTransition(
-                    position: Tween(begin: const Offset(0, .02), end: Offset.zero).animate(a),
-                    child: child,
-                  ),
-                ),
-                layoutBuilder: (current, previous) =>
-                    Stack(alignment: Alignment.topCenter, children: [...previous, ?current]),
-                child: switch (_link) {
-                  final link? => _LinkCard(key: ValueKey('link/${link.isMagnet ? link.magnet!.hash : link.url}'), link: link, onPlay: () => _open(link)),
-                  _ when _query.isEmpty => _Idle(key: const ValueKey('idle'), onPick: _searchFor),
-                  _ => _Results(key: ValueKey('q/$_query'), query: _query, onPick: _searchFor),
-                },
-              ),
+              // (lean: the page just changes; no fade of the whole page, see core/lean.dart)
+              child: Lean.on
+                  ? body
+                  : AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 380),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, a) => FadeTransition(
+                        opacity: a,
+                        child: SlideTransition(
+                          position: Tween(begin: const Offset(0, .02), end: Offset.zero).animate(a),
+                          child: child,
+                        ),
+                      ),
+                      layoutBuilder: (current, previous) =>
+                          Stack(alignment: Alignment.topCenter, children: [...previous, ?current]),
+                      child: body,
+                    ),
             ),
             SliverToBoxAdapter(child: SizedBox(height: phone ? 110 + MediaQuery.paddingOf(context).bottom : 48)),
           ]),
@@ -239,13 +246,13 @@ class _LinkCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(magnet ? 'MAGNET LINK' : 'LINK', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.1, color: VyseColors.accent)),
+        Text(magnet ? 'MAGNET LINK' : 'LINK', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.1, color: VyseColors.accent)),
         const SizedBox(height: 6),
         Text(link.what, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, height: 1.25, fontWeight: FontWeight.w800)),
         const SizedBox(height: 5),
         Text(
           magnet ? '${link.how}. You pick the file to play.' : '${link.how}. Plays in the player as it is.',
-          style: const TextStyle(fontSize: 13, height: 1.4, color: VyseColors.textDim),
+          style: TextStyle(fontSize: 13, height: 1.4, color: VyseColors.textDim),
         ),
       ],
     );
@@ -289,23 +296,19 @@ class _LinkCard extends StatelessWidget {
 class _Glow extends StatelessWidget {
   const _Glow();
 
-  // (not on the weakest TV boxes: see PageGlow)
+  // (not on the weakest TV boxes: see PageGlow; nor in the TV look, TV Material 3 has none)
   @override
-  Widget build(BuildContext context) => Lean.weak
-      ? const SizedBox.shrink()
-      : const IgnorePointer(
+  Widget build(BuildContext context) {
+    final haze = VyseColors.haze(.15);
+    if (Lean.weak || haze == null) return const SizedBox.shrink();
+    return IgnorePointer(
         child: SizedBox(
           width: 900,
           height: 520,
-          // (on a TV from a picture of itself: core/baked_gradient.dart)
-          child: GradientBox(
-            gradient: RadialGradient(
-              colors: [Color(0x26FF8A1A), Color(0x127A5CFF), Color(0x0007080F)],
-              stops: [0, .45, 1],
-            ),
-          ),
+          child: GradientBox(gradient: haze),
         ),
       );
+  }
 }
 
 // ───────────────────────── Search bar ─────────────────────────
@@ -347,8 +350,137 @@ class _SearchBarState extends State<_SearchBar> {
 
   void _onFocus() => setState(() => _focused = widget.focus.hasFocus);
 
+  /// The box itself: Back clears the text, then leaves the box.
+  Widget _field({required double size, required String hint, required Color cursor, required Color ink, required Color faint, required bool hasText}) =>
+      CallbackShortcuts(
+        // Back (Escape, a remote's Back, a controller's B): clears the text, then leaves the box
+        bindings: backBindings(() {
+          if (hasText) {
+            widget.onClear();
+          } else if (InputModeTracker.currentMode != InputMode.keyboard || !Dpad.stepOut(widget.focus)) {
+            widget.focus.unfocus();
+          }
+        }),
+        child: TextField(
+          controller: widget.controller,
+          focusNode: widget.focus,
+          textInputAction: TextInputAction.search,
+          onSubmitted: widget.onSubmit,
+          cursorColor: cursor,
+          cursorWidth: 2,
+          cursorRadius: const Radius.circular(2),
+          style: TextStyle(fontSize: size, fontWeight: FontWeight.w500, color: ink),
+          decoration: InputDecoration.collapsed(
+            // says what else the bar takes: a pasted link plays, a magnet lists its files
+            hintText: hint,
+            hintMaxLines: 1,
+            hintStyle: TextStyle(fontSize: size, color: faint),
+          ),
+        ),
+      );
+
+  /// The TV look: TV M3's search field, a 56 dp pill that a border goes round under focus (no
+  /// glow: nothing to blur on a weak TV).
+  Widget _tvBar(BuildContext context, bool hasText) {
+    final scheme = Theme.of(context).colorScheme;
+    final tv = TvTheme.maybeOf(context);
+    return GestureDetector(
+      onTap: widget.focus.requestFocus,
+      child: AnimatedContainer(
+        duration: TvTheme.colourChange,
+        height: 56,
+        padding: const EdgeInsets.only(left: 20, right: 10),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(28),
+          color: _focused ? scheme.surfaceContainerHighest : scheme.surfaceContainerHigh,
+          border: Border.all(color: _focused ? (tv?.border ?? scheme.onSurface) : scheme.surfaceContainerHigh, width: tv?.borderWidth ?? 2),
+        ),
+        child: Row(children: [
+          if (widget.busy)
+            SizedBox.square(dimension: 22, child: Padding(padding: const EdgeInsets.all(2), child: CircularProgressIndicator(strokeWidth: 2, color: scheme.primary)))
+          else
+            Icon(Icons.search_rounded, size: 24, color: _focused ? scheme.onSurface : scheme.onSurfaceVariant),
+          const SizedBox(width: 16),
+          Expanded(
+            child: _field(
+              size: 18,
+              hint: 'Movies, shows and people, or paste a magnet or stream link',
+              cursor: scheme.primary,
+              ink: scheme.onSurface,
+              faint: scheme.onSurfaceVariant,
+              hasText: hasText,
+            ),
+          ),
+          if (hasText) ...[const SizedBox(width: 8), TvIconButton(icon: Icons.close_rounded, label: 'Clear', onTap: widget.onClear, size: 36)],
+          // say what to look for
+          if (VoiceSearch.offered) ...[
+            const SizedBox(width: 8),
+            VoiceSearchButton(controller: widget.controller, onHeard: widget.onSubmit, prompt: 'Movies, shows and people', size: 36),
+          ],
+        ]),
+      ),
+    );
+  }
+
+  // VyseTV's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => classicLook ? _vyse(context) : _m3(context);
+
+  Widget _m3(BuildContext context) {
+    final phone = Layout.isPhone(context);
+    final hasText = widget.controller.text.isNotEmpty;
+    if (tvLook) return _tvBar(context, hasText);
+
+    // phone and PC: M3's search bar, a 56 dp pill on surfaceContainerHigh (no glow); a
+    // keyboard's focus outlines it in the primary
+    final s = Theme.of(context).colorScheme;
+    return MouseRegion(
+      cursor: SystemMouseCursors.text,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.focus.requestFocus,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          height: 56,
+          padding: const EdgeInsets.only(left: 16, right: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(28),
+            color: Color.alphaBlend(s.onSurface.withValues(alpha: _hovered && !_focused ? .08 : 0), s.surfaceContainerHigh),
+            border: Border.all(color: _focused ? s.primary : Colors.transparent, width: 2),
+          ),
+          child: Row(children: [
+            if (widget.busy)
+              SizedBox.square(dimension: 24, child: Padding(padding: const EdgeInsets.all(3), child: CircularProgressIndicator(strokeWidth: 2, color: s.primary)))
+            else
+              Icon(Icons.search_rounded, size: 24, color: s.onSurface),
+            const SizedBox(width: 16),
+            Expanded(
+              child: _field(
+                size: 16,
+                hint: phone ? 'Search, or paste a link or magnet' : 'Movies, shows and people, or paste a magnet or stream link',
+                cursor: s.primary,
+                ink: s.onSurface,
+                faint: s.onSurfaceVariant,
+                hasText: hasText,
+              ),
+            ),
+            AnimatedScale(
+              scale: hasText ? 1 : 0,
+              duration: const Duration(milliseconds: 150),
+              child: M3IconButton(icon: Icons.close_rounded, tooltip: 'Clear (Esc)', onTap: widget.onClear),
+            ),
+            if (VoiceSearch.offered) ...[
+              const SizedBox(width: 4),
+              VoiceSearchButton(controller: widget.controller, onHeard: widget.onSubmit, prompt: 'Movies, shows and people', size: 40),
+            ],
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _vyse(BuildContext context) {
     final phone = Layout.isPhone(context);
     final hasText = widget.controller.text.isNotEmpty;
 
@@ -365,9 +497,9 @@ class _SearchBarState extends State<_SearchBar> {
           padding: const EdgeInsets.symmetric(horizontal: 18),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(phone ? 16 : 20),
-            color: Colors.white.withValues(alpha: _focused ? .09 : (_hovered ? .07 : .05)),
+            color: VyseColors.ink.withValues(alpha: _focused ? .09 : (_hovered ? .07 : .05)),
             border: Border.all(
-              color: _focused ? VyseColors.accent.withValues(alpha: .55) : Colors.white.withValues(alpha: _hovered ? .14 : .08),
+              color: _focused ? VyseColors.accent.withValues(alpha: .55) : VyseColors.ink.withValues(alpha: _hovered ? .14 : .08),
               width: _focused ? 1.5 : 1,
             ),
             boxShadow: [
@@ -383,7 +515,7 @@ class _SearchBarState extends State<_SearchBar> {
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 200),
               child: widget.busy
-                  ? const SizedBox.square(
+                  ? SizedBox.square(
                       key: ValueKey('busy'),
                       dimension: 20,
                       child: Padding(
@@ -438,7 +570,7 @@ class _SearchBarState extends State<_SearchBar> {
                   height: 28,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: Colors.white.withValues(alpha: hovered ? .2 : .1),
+                    color: VyseColors.ink.withValues(alpha: hovered ? .2 : .1),
                   ),
                   child: const Icon(Icons.close_rounded, size: 16),
                 ),
@@ -505,7 +637,7 @@ class _IdleState extends State<_Idle> {
     final inset = Layout.inset(context);
     final phone = Layout.isPhone(context);
     final right = phone ? 16.0 : 40.0;
-    final landW = phone ? 240.0 : (MediaQuery.sizeOf(context).width * .2).clamp(250.0, 360.0);
+    final landW = tvLook ? 196.0 : (phone ? 240.0 : (MediaQuery.sizeOf(context).width * .2).clamp(250.0, 360.0));
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       ValueListenableBuilder<List<String>>(
@@ -569,7 +701,7 @@ class _IdleState extends State<_Idle> {
           title: 'Trending today',
           load: () => _trending,
           itemWidth: landW,
-          itemHeight: landW * 9 / 16,
+          itemHeight: landW * 9 / 16 + (tvLook ? TvCard.textHeight(context, subtitle: true) : 0),
           itemBuilder: (_, m, _) => LandscapeCard(media: m),
         ),
         const GenreGrid(),
@@ -581,7 +713,7 @@ class _IdleState extends State<_Idle> {
           title: _from!.title,
           load: () async => [for (final m in await _trending) if (m.backdropPath != null) m],
           itemWidth: landW,
-          itemHeight: landW * 9 / 16,
+          itemHeight: landW * 9 / 16 + (tvLook ? TvCard.textHeight(context, subtitle: true) : 0),
           itemBuilder: (_, m, _) => LandscapeCard(media: m),
         ),
         const AddonGenreGrid(),
@@ -599,12 +731,16 @@ class _ChipSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Icon(icon, size: 15, color: VyseColors.textFaint),
-          const SizedBox(width: 6),
-          Text(title, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: VyseColors.textDim)),
+          Icon(icon, size: tvLook ? 18 : 15, color: VyseColors.textFaint),
+          SizedBox(width: tvLook ? 8 : 6),
+          Text(title,
+              style: tvLook
+                  ? Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)
+                  : TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: VyseColors.textDim)),
         ]),
-        const SizedBox(height: 10),
-        Wrap(spacing: 8, runSpacing: 8, children: children),
+        SizedBox(height: tvLook ? 14 : 10),
+        // (the TV look: room for a chip to grow under focus)
+        Wrap(spacing: tvLook ? 12 : 8, runSpacing: tvLook ? 12 : 8, children: children),
       ]);
 }
 
@@ -614,8 +750,38 @@ class _SuggestionChip extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onRemove;
 
+  // TV M3's or M3's chip; a recent search's cross beside it is a button of its own
+  // VyseTV's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
   @override
-  Widget build(BuildContext context) => Pressable(
+  Widget build(BuildContext context) => classicLook ? _vyse(context) : _m3(context);
+
+  Widget _m3(BuildContext context) {
+    final remove = onRemove;
+    if (tvLook) {
+      return remove == null
+          ? TvChip(label: label, onTap: onTap)
+          : Row(mainAxisSize: MainAxisSize.min, children: [
+              TvChip(label: label, icon: Icons.history_rounded, onTap: onTap),
+              const SizedBox(width: 4),
+              TvIconButton(icon: Icons.close_rounded, label: 'Remove $label', onTap: remove, size: 32),
+            ]);
+    }
+    return M3Chip(
+      label: label,
+      icon: remove == null ? null : Icons.history_rounded,
+      onTap: onTap,
+      trailing: remove == null
+          ? null
+          : Pressable(
+              onTap: remove,
+              tooltip: 'Remove',
+              focusRadius: 9,
+              builder: (context, h, _) => Icon(Icons.close_rounded, size: 18, color: h ? VyseColors.text : VyseColors.textDim),
+            ),
+    );
+  }
+
+  Widget _vyse(BuildContext context) => Pressable(
         onTap: onTap,
         builder: (context, hovered, pressed) => AnimatedScale(
           scale: pressed ? .95 : 1,
@@ -625,8 +791,8 @@ class _SuggestionChip extends StatelessWidget {
             padding: EdgeInsets.fromLTRB(12, 7, onRemove == null ? 12 : 6, 7),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(18),
-              color: Colors.white.withValues(alpha: hovered ? .12 : .05),
-              border: Border.all(color: Colors.white.withValues(alpha: hovered ? .18 : .07)),
+              color: VyseColors.ink.withValues(alpha: hovered ? .12 : .05),
+              border: Border.all(color: VyseColors.ink.withValues(alpha: hovered ? .18 : .07)),
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               Text(label,
@@ -741,7 +907,9 @@ class _ResultsState extends State<_Results> {
     final phone = ff == FormFactor.phone;
     final inset = Layout.inset(context);
     final right = phone ? 16.0 : 40.0;
-    final posterW = switch (ff) {
+    // (the TV look: TV M3's cards, their titles under them)
+    final tv = tvLook;
+    final posterW = tv ? 124.0 : switch (ff) {
       FormFactor.phone => 112.0,
       FormFactor.tablet => 132.0,
       FormFactor.desktop => (MediaQuery.sizeOf(context).width * .1).clamp(140.0, 184.0),
@@ -798,7 +966,7 @@ class _ResultsState extends State<_Results> {
               title: 'Movies',
               load: () async => withPosters(movies),
               itemWidth: posterW,
-              itemHeight: posterW * 1.5 + 38,
+              itemHeight: posterW * 1.5 + (tv ? TvCard.textHeight(context) : 38),
               itemBuilder: (_, m, _) => _TitledPoster(media: m, heroTag: 'search/movies/${m.key}'),
             ),
           if (withPosters(shows).isNotEmpty)
@@ -807,7 +975,7 @@ class _ResultsState extends State<_Results> {
               title: 'TV Shows',
               load: () async => withPosters(shows),
               itemWidth: posterW,
-              itemHeight: posterW * 1.5 + 38,
+              itemHeight: posterW * 1.5 + (tv ? TvCard.textHeight(context) : 38),
               itemBuilder: (_, m, _) => _TitledPoster(media: m, heroTag: 'search/shows/${m.key}'),
             ),
           // what your addons found that is neither a film nor a show: anime, channels…
@@ -826,9 +994,9 @@ class _ResultsState extends State<_Results> {
               key: ValueKey('people/$q'),
               title: 'People',
               load: () async => people,
-              itemWidth: 108,
-              itemHeight: 150,
-              spacing: 8,
+              itemWidth: tv ? 124 : 108,
+              itemHeight: tv ? 124 * 1.5 + TvCard.textHeight(context, subtitle: true) : 150,
+              spacing: tv ? tvRowGap : 8,
               itemBuilder: (_, p, _) => _PersonTile(person: p, onPick: widget.onPick),
             ),
           if (studios.isNotEmpty)
@@ -862,15 +1030,16 @@ class _TopResult extends StatelessWidget {
         duration: const Duration(milliseconds: 140),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 220),
-          height: phone ? 210 : 260,
+          height: phone ? 258 : 260,
           foregroundDecoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: hovered ? Colors.white.withValues(alpha: .7) : Colors.white.withValues(alpha: .07), width: hovered ? 2 : 1),
+            border: Border.all(color: hovered ? VyseColors.ink.withValues(alpha: .7) : VyseColors.ink.withValues(alpha: .07), width: hovered ? 2 : 1),
           ),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
             color: VyseColors.surface,
-            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .4), blurRadius: 30, offset: const Offset(0, 14))],
+            // (the TV look: nothing blurred to draw at rest)
+            boxShadow: tvLook ? null : [BoxShadow(color: Colors.black.withValues(alpha: .4), blurRadius: 30, offset: const Offset(0, 14))],
           ),
           clipBehavior: Clip.antiAlias,
           child: Stack(fit: StackFit.expand, children: [
@@ -885,14 +1054,14 @@ class _TopResult extends StatelessWidget {
                   alignment: const Alignment(.5, -.3),
                   memCacheWidth: NetImage.decodeWidthFor(context, coverWidth(c, 16 / 9), most: 3840),
                   fadeInDuration: const Duration(milliseconds: 400),
-                  placeholder: (_, _) => const ColoredBox(color: VyseColors.surface),
+                  placeholder: (_, _) => ColoredBox(color: VyseColors.surface),
                 ),
               ),
             ),
-            const DecoratedBox(
+            DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  colors: [Color(0xF207080F), Color(0xB307080F), Color(0x1407080F)],
+                  colors: [VyseColors.bg.withValues(alpha: 0.95), Color(0xB3121212), Color(0x14121212)],
                   stops: [0, .45, 1],
                 ),
               ),
@@ -908,7 +1077,7 @@ class _TopResult extends StatelessWidget {
                       height: 210,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(9),
-                        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .5), blurRadius: 20, offset: const Offset(0, 8))],
+                        boxShadow: tvLook ? null : [BoxShadow(color: Colors.black.withValues(alpha: .5), blurRadius: 20, offset: const Offset(0, 8))],
                       ),
                       clipBehavior: Clip.antiAlias,
                       child: CachedNetworkImage(imageUrl: media.poster()!, fit: BoxFit.cover, memCacheWidth: NetImage.note(media.poster()!, decodeWidth(context, 140))),
@@ -921,8 +1090,8 @@ class _TopResult extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                       decoration: BoxDecoration(color: VyseColors.accent, borderRadius: BorderRadius.circular(4)),
-                      child: const Text('TOP RESULT',
-                          style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w900, color: Colors.black, letterSpacing: .4)),
+                      child: Text('TOP RESULT',
+                          style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w900, color: VyseColors.onAccent, letterSpacing: .4)),
                     ),
                     const SizedBox(height: 10),
                     Text(media.title,
@@ -937,7 +1106,7 @@ class _TopResult extends StatelessWidget {
                           style: const TextStyle(color: VyseColors.star, fontWeight: FontWeight.w700, fontSize: 13)),
                       const SizedBox(width: 10),
                       Text([media.year ?? '', media.kind].where((s) => s.isNotEmpty).join('  ·  '),
-                          style: const TextStyle(color: Color(0xFFC3C7D4), fontSize: 13)),
+                          style: TextStyle(color: VyseColors.textDim, fontSize: 13)),
                     ]),
                     if (!phone) ...[
                       const SizedBox(height: 10),
@@ -946,24 +1115,26 @@ class _TopResult extends StatelessWidget {
                         child: Text(media.overview,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: Color(0xFFC3C7D4), fontSize: 13.5, height: 1.55)),
+                            style: TextStyle(color: VyseColors.textDim, fontSize: 13.5, height: 1.55)),
                       ),
                     ],
-                    const SizedBox(height: 14),
-                    Row(children: [
+                    SizedBox(height: tvLook ? 16 : 14),
+                    // one row to a D-pad, entered on Play: Down from the search box lands there
+                    // whichever button happens to sit under the middle of the box
+                    // (they wrap on a narrow phone rather than run off the card)
+                    DpadRail(child: Wrap(spacing: tvLook ? 12 : 8, runSpacing: 8, children: [
                       _MiniPill(
                         icon: Icons.play_arrow_rounded,
                         label: 'Play',
                         primary: true,
+                        railEntry: true,
                         onTap: () => openPlayer(context, media, episode: media.isTv ? const PlayerEpisode(season: 1, number: 1) : null),
                       ),
-                      const SizedBox(width: 8),
                       _MiniPill(
                         icon: Icons.info_outline_rounded,
                         label: 'Details',
                         onTap: () => openDetails(context, media, heroTag: tag),
                       ),
-                      const SizedBox(width: 8),
                       ValueListenableBuilder<Set<String>>(
                         valueListenable: MyList.saved,
                         builder: (context, saved, _) {
@@ -975,7 +1146,7 @@ class _TopResult extends StatelessWidget {
                           );
                         },
                       ),
-                    ]),
+                    ])),
                   ]),
                 ),
               ]),
@@ -988,17 +1159,29 @@ class _TopResult extends StatelessWidget {
 }
 
 class _MiniPill extends StatelessWidget {
-  const _MiniPill({required this.icon, required this.label, required this.onTap, this.primary = false});
+  const _MiniPill({required this.icon, required this.label, required this.onTap, this.primary = false, this.railEntry = false});
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final bool primary;
 
+  /// Where a D-pad enters the row of buttons.
+  final bool railEntry;
+
+  // VyseTV's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
   @override
-  Widget build(BuildContext context) => Pressable(
+  Widget build(BuildContext context) => classicLook ? _vyse(context) : _m3(context);
+
+  Widget _m3(BuildContext context) => tvLook
+      ? primary
+          ? TvButton(icon: icon, label: label, onTap: onTap, railEntry: railEntry, minWidth: 96)
+          : TvButton.outlined(icon: icon, label: label, onTap: onTap, railEntry: railEntry)
+      : M3Button(icon: icon, label: label, onTap: onTap, railEntry: railEntry, kind: primary ? M3Kind.filled : M3Kind.tonal);
+
+  Widget _vyse(BuildContext context) => Pressable(
         onTap: onTap,
         builder: (context, hovered, pressed) {
-          final fg = primary ? Colors.black : VyseColors.text;
+          final fg = primary ? VyseColors.onPill : VyseColors.text;
           return AnimatedScale(
             scale: pressed ? .94 : 1,
             duration: const Duration(milliseconds: 120),
@@ -1009,8 +1192,8 @@ class _MiniPill extends StatelessWidget {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(8),
                 color: primary
-                    ? (hovered ? const Color(0xFFE6E7EE) : Colors.white)
-                    : Colors.white.withValues(alpha: hovered ? .2 : .1),
+                    ? VyseColors.pill(hovered)
+                    : VyseColors.ink.withValues(alpha: hovered ? .2 : .1),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(icon, size: 17, color: fg),
@@ -1030,19 +1213,22 @@ class _TitledPoster extends StatelessWidget {
   final String heroTag;
 
   @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+  Widget build(BuildContext context) => tvLook
+      // (the TV look: the card's own title, under it)
+      ? PosterCard(media: media, heroTag: heroTag)
+      : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(child: PosterCard(media: media, heroTag: heroTag)),
         const SizedBox(height: 7),
         Text(media.title,
             maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
         const SizedBox(height: 1),
         Row(children: [
-          Text(media.year ?? '—', style: const TextStyle(fontSize: 11, color: VyseColors.textFaint)),
+          Text(media.year ?? '—', style: TextStyle(fontSize: 11, color: VyseColors.textFaint)),
           const Spacer(),
           if (media.rating > 0) ...[
             const Icon(Icons.star_rounded, size: 11, color: VyseColors.star),
             const SizedBox(width: 2),
-            Text(media.rating.toStringAsFixed(1), style: const TextStyle(fontSize: 11, color: VyseColors.textFaint)),
+            Text(media.rating.toStringAsFixed(1), style: TextStyle(fontSize: 11, color: VyseColors.textFaint)),
           ],
         ]),
       ]);
@@ -1055,8 +1241,32 @@ class _PersonTile extends StatelessWidget {
 
   String get _tag => 'search/person/${person.id}';
 
+  // VyseTV's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
   @override
-  Widget build(BuildContext context) => Pressable(
+  Widget build(BuildContext context) => classicLook ? _vyse(context) : _m3(context);
+
+  Widget _m3(BuildContext context) => tvLook
+      // (the TV look: TV M3's card, as for a title's cast)
+      ? TvCard(
+          onTap: () => openPerson(context, id: person.id, name: person.name, profilePath: person.profilePath, heroTag: _tag),
+          aspectRatio: 2 / 3,
+          title: person.name,
+          subtitle: person.knownFor.isNotEmpty ? person.knownFor.first : person.department,
+          image: person.photo == null
+              ? Center(child: Icon(Icons.person_rounded, color: VyseColors.textFaint, size: 36))
+              : Hero(
+                  tag: _tag,
+                  child: CachedNetworkImage(
+                    imageUrl: person.photo!,
+                    fit: BoxFit.cover,
+                    alignment: Alignment.topCenter,
+                    memCacheWidth: (124 * MediaQuery.devicePixelRatioOf(context)).round(),
+                    fadeInDuration: Duration.zero,
+                    placeholder: (_, _) => const SizedBox(),
+                  ),
+                ),
+        )
+      : Pressable(
         onTap: () => openPerson(context, id: person.id, name: person.name, profilePath: person.profilePath, heroTag: _tag),
         tooltip: person.knownFor.isEmpty ? null : 'Known for ${person.knownFor.take(3).join(', ')}',
         builder: (context, hovered, pressed) => Column(children: [
@@ -1071,11 +1281,59 @@ class _PersonTile extends StatelessWidget {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: VyseColors.surfaceHi,
-                border: Border.all(color: hovered ? Colors.white : Colors.white.withValues(alpha: .06), width: hovered ? 2 : 1),
+                border: Border.all(color: hovered ? Colors.white : VyseColors.ink.withValues(alpha: .06), width: hovered ? 2 : 1),
               ),
               clipBehavior: Clip.antiAlias,
               child: person.photo == null
-                  ? const Icon(Icons.person_rounded, color: VyseColors.textFaint, size: 36)
+                  ? Icon(Icons.person_rounded, color: VyseColors.textFaint, size: 36)
+                  : Hero(
+                      tag: _tag,
+                      child: CachedNetworkImage(
+                        imageUrl: person.photo!,
+                        fit: BoxFit.cover,
+                        memCacheWidth: NetImage.note(person.photo!, decodeWidth(context, 88)),
+                        placeholder: (_, _) => const SizedBox(),
+                      ),
+                    ),
+            ),
+          ),
+          const SizedBox(height: 9),
+          Text(person.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: hovered ? VyseColors.text : VyseColors.textSoft)),
+          const SizedBox(height: 2),
+          Text(
+            person.knownFor.isNotEmpty ? person.knownFor.first : person.department,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 10.5, color: VyseColors.textFaint),
+          ),
+        ]),
+      );
+
+  Widget _vyse(BuildContext context) => Pressable(
+        onTap: () => openPerson(context, id: person.id, name: person.name, profilePath: person.profilePath, heroTag: _tag),
+        tooltip: person.knownFor.isEmpty ? null : 'Known for ${person.knownFor.take(3).join(', ')}',
+        builder: (context, hovered, pressed) => Column(children: [
+          AnimatedScale(
+            scale: pressed ? .95 : (hovered ? 1.05 : 1),
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              width: 88,
+              height: 88,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: VyseColors.surfaceHi,
+                border: Border.all(color: hovered ? Colors.white : VyseColors.ink.withValues(alpha: .06), width: hovered ? 2 : 1),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: person.photo == null
+                  ? Icon(Icons.person_rounded, color: VyseColors.textFaint, size: 36)
                   : Hero(
                       tag: _tag,
                       child: CachedNetworkImage(
@@ -1099,7 +1357,7 @@ class _PersonTile extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 10.5, color: VyseColors.textFaint),
+            style: TextStyle(fontSize: 10.5, color: VyseColors.textFaint),
           ),
         ]),
       );
@@ -1117,7 +1375,7 @@ class _ResultsSkeleton extends StatelessWidget {
       padding: EdgeInsets.only(left: inset, right: phone ? 16 : 40),
       child: Shimmer(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SkeletonBox(width: double.infinity, height: phone ? 210 : 260, radius: 16),
+          SkeletonBox(width: double.infinity, height: phone ? 258 : 260, radius: 16),
           const SizedBox(height: 36),
           const SkeletonBox(width: 90, height: 14, radius: 4),
           const SizedBox(height: 14),
@@ -1153,13 +1411,13 @@ class _Empty extends StatelessWidget {
               Container(
                 width: 64,
                 height: 64,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: .05)),
+                decoration: BoxDecoration(shape: BoxShape.circle, color: VyseColors.ink.withValues(alpha: .05)),
                 child: Icon(icon, size: 28, color: VyseColors.textDim),
               ),
               const SizedBox(height: 16),
               Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
               const SizedBox(height: 6),
-              Text(body, textAlign: TextAlign.center, style: const TextStyle(color: VyseColors.textDim, fontSize: 13)),
+              Text(body, textAlign: TextAlign.center, style: TextStyle(color: VyseColors.textDim, fontSize: 13)),
               if (action != null) ...[
                 const SizedBox(height: 16),
                 TextButton(onPressed: action!.$2, child: Text(action!.$1)),

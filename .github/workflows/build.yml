@@ -948,6 +948,12 @@ jobs:
           node-version: 20
       - name: The Tizen SDK's tools, and flutter-tizen
         run: bash tool/tizen/setup.sh --accept-tizen-sdk-license
+      # (the TV converter's FFmpeg and zlib, built once for each change of its build script:
+      # native/tvconv/build.py, run by tool/tizen/native.sh)
+      - uses: actions/cache@v4
+        with:
+          path: native/tvconv/build/cache
+          key: tvconv-tizen-${{ hashFiles('native/tvconv/build.py') }}
       - name: Build (the TV's own libraries, then Tizen 6.0, 6.5 and 10.0)
         run: bash tool/tizen/build.sh
       # (also when the look inside a package found something missing: the packages are then

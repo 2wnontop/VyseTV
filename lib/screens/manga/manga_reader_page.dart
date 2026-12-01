@@ -676,7 +676,7 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
                 }
                 // (and not the chapter before's pages, kept by the builder, while the next comes)
                 if (!snap.hasData || snap.connectionState != ConnectionState.done) {
-                  return const Center(
+                  return Center(
                     child: SizedBox.square(dimension: 28, child: CircularProgressIndicator(strokeWidth: 2.4, color: VyseColors.accent)),
                   );
                 }
@@ -709,9 +709,9 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
                   duration: const Duration(milliseconds: 160),
                   height: 3,
                   width: size.width * progress,
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     gradient: LinearGradient(colors: [VyseColors.accentHot, VyseColors.accent]),
-                    boxShadow: [BoxShadow(color: Color(0x99FF8A1A), blurRadius: 8)],
+                    boxShadow: [BoxShadow(color: VyseColors.accent.withValues(alpha: .6), blurRadius: 8)],
                   ),
                 ),
               ),
@@ -789,7 +789,7 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
       width: box.width,
       height: box.height,
       child: Center(
-        child: Text('${i + 1}', style: const TextStyle(color: VyseColors.textFaint, fontSize: 28, fontWeight: FontWeight.w800)),
+        child: Text('${i + 1}', style: const TextStyle(color: VyseDark.textFaint, fontSize: 28, fontWeight: FontWeight.w800)),
       ),
     );
     Widget picture(BoxFit fit, {double? width, double? height}) => Image(
@@ -802,7 +802,7 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
           errorBuilder: (_, _, _) => SizedBox(
             width: box.width,
             height: box.height,
-            child: const Center(child: Icon(Icons.broken_image_outlined, color: VyseColors.textFaint, size: 32)),
+            child: const Center(child: Icon(Icons.broken_image_outlined, color: VyseDark.textFaint, size: 32)),
           ),
         );
     if (_fitPaged == ReaderFit.width) {
@@ -878,7 +878,7 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
                 [_chapter.label, ?_chapter.subtitle, if (_count > 0) '${_page + 1} / $_count'].join('  ·  '),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 11.5, color: VyseColors.textDim),
+                style: const TextStyle(fontSize: 11.5, color: VyseDark.textDim),
               ),
             ]),
           ),
@@ -922,7 +922,7 @@ class _MangaReaderPageState extends State<MangaReaderPage> {
               onTap: () => _go(_index + 1),
             )
           else ...[
-            const Text("You're all caught up.", style: TextStyle(color: VyseColors.textDim)),
+            const Text("You're all caught up.", style: TextStyle(color: VyseDark.textDim)),
             const SizedBox(height: 16),
             PillButton(icon: Icons.arrow_back_rounded, label: 'Back to series', onTap: _close),
           ],
@@ -1023,9 +1023,9 @@ class _StripPageState extends State<_StripPage> {
         child: RawImage(image: info.image, scale: info.scale, width: double.infinity, fit: BoxFit.fitWidth, alignment: Alignment.topCenter),
       );
     }
-    if (_failed) return const Center(child: Icon(Icons.broken_image_outlined, color: VyseColors.textFaint, size: 32));
+    if (_failed) return const Center(child: Icon(Icons.broken_image_outlined, color: VyseDark.textFaint, size: 32));
     return Center(
-      child: Text('${widget.number}', style: const TextStyle(color: VyseColors.textFaint, fontSize: 28, fontWeight: FontWeight.w800)),
+      child: Text('${widget.number}', style: const TextStyle(color: VyseDark.textFaint, fontSize: 28, fontWeight: FontWeight.w800)),
     );
   }
 }

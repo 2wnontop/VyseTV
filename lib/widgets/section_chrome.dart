@@ -7,6 +7,9 @@ import 'package:flutter/rendering.dart' show SliverConstraints, SliverGridLayout
 import '../core/baked_gradient.dart';
 import '../core/layout.dart';
 import '../core/theme.dart';
+import '../core/tv_theme.dart' show tvLook;
+import 'm3.dart';
+import 'tv.dart' show TvButton;
 import '../core/lean.dart';
 import '../dpad/dpad_root.dart' show backBindings;
 import '../dpad/dpad_traversal.dart';
@@ -24,26 +27,24 @@ double pageRight(BuildContext context) => Layout.isPhone(context) ? 16 : 40;
 double pageBottom(BuildContext context) =>
     Layout.isPhone(context) ? 180 + MediaQuery.paddingOf(context).bottom : 110;
 
-/// Discover's soft amber + violet haze, parked in the top-right corner so pages aren't a flat slab.
+/// A soft haze in the theme's accent, parked in the top-right corner so pages aren't a flat slab.
 class PageGlow extends StatelessWidget {
   const PageGlow({super.key});
 
   // (not on the weakest TV boxes, core/lean.dart: it is a third of the screen blended through a
   // round gradient for every frame, to look at)
   @override
-  Widget build(BuildContext context) => Lean.weak
-      ? const SizedBox.shrink()
-      : const IgnorePointer(
-        child: SizedBox(
-          width: 640,
-          height: 640,
-          // (on a TV from a picture of itself: core/baked_gradient.dart)
-          child: GradientBox(
-            shape: BoxShape.circle,
-            gradient: RadialGradient(colors: [Color(0x1FFF8A1A), Color(0x0F7A5CFF), Color(0x0007080F)], stops: [0, .45, 1]),
-          ),
-        ),
-      );
+  Widget build(BuildContext context) {
+    final haze = VyseColors.haze(.12);
+    if (Lean.weak || haze == null) return const SizedBox.shrink();
+    return IgnorePointer(
+      child: SizedBox(
+        width: 640,
+        height: 640,
+        child: GradientBox(shape: BoxShape.circle, gradient: haze),
+      ),
+    );
+  }
 }
 
 class SectionHeader extends StatelessWidget {
@@ -73,7 +74,7 @@ class SectionHeader extends StatelessWidget {
             FadeSlideIn(
               delay: const Duration(milliseconds: 60),
               offset: 8,
-              child: Text(subtitle, style: const TextStyle(color: VyseColors.textDim, fontSize: 13)),
+              child: Text(subtitle, style: TextStyle(color: VyseColors.textDim, fontSize: 13)),
             ),
           ]),
         ),
@@ -87,15 +88,22 @@ class BackLink extends StatelessWidget {
   const BackLink({super.key, required this.onTap});
   final VoidCallback onTap;
 
+  // VyseTV's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
   @override
-  Widget build(BuildContext context) => Pressable(
+  Widget build(BuildContext context) => classicLook ? _vyse(context) : _m3(context);
+
+  Widget _m3(BuildContext context) => tvLook
+      ? TvButton.outlined(icon: Icons.chevron_left_rounded, label: 'Back', onTap: onTap)
+      : M3Button(icon: Icons.arrow_back_rounded, label: 'Back', onTap: onTap, kind: M3Kind.text);
+
+  Widget _vyse(BuildContext context) => Pressable(
         onTap: onTap,
         builder: (context, hovered, _) => AnimatedContainer(
           duration: const Duration(milliseconds: 150),
           padding: const EdgeInsets.fromLTRB(6, 5, 12, 5),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(8),
-            color: hovered ? Colors.white.withValues(alpha: .1) : Colors.transparent,
+            color: hovered ? VyseColors.ink.withValues(alpha: .1) : Colors.transparent,
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(Icons.chevron_left_rounded, size: 20, color: hovered ? VyseColors.text : VyseColors.textDim),
@@ -176,9 +184,9 @@ class _VyseSearchFieldState extends State<VyseSearchField> {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            color: Colors.white.withValues(alpha: _focused ? .09 : (_hovered ? .07 : .05)),
+            color: VyseColors.ink.withValues(alpha: _focused ? .09 : (_hovered ? .07 : .05)),
             border: Border.all(
-              color: _focused ? VyseColors.accent.withValues(alpha: .55) : Colors.white.withValues(alpha: _hovered ? .14 : .08),
+              color: _focused ? VyseColors.accent.withValues(alpha: .55) : VyseColors.ink.withValues(alpha: _hovered ? .14 : .08),
               width: _focused ? 1.5 : 1,
             ),
             boxShadow: [
@@ -193,7 +201,7 @@ class _VyseSearchFieldState extends State<VyseSearchField> {
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 200),
               child: widget.busy
-                  ? const SizedBox.square(
+                  ? SizedBox.square(
                       key: ValueKey('busy'),
                       dimension: 18,
                       child: CircularProgressIndicator(strokeWidth: 2, color: VyseColors.accent),
@@ -220,10 +228,10 @@ class _VyseSearchFieldState extends State<VyseSearchField> {
                   cursorColor: VyseColors.accent,
                   cursorWidth: 2,
                   cursorRadius: const Radius.circular(2),
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: VyseColors.text),
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: VyseColors.text),
                   decoration: InputDecoration.collapsed(
                     hintText: widget.hint,
-                    hintStyle: const TextStyle(fontSize: 15, color: VyseColors.textFaint),
+                    hintStyle: TextStyle(fontSize: 15, color: VyseColors.textFaint),
                   ),
                 ),
               ),
@@ -241,7 +249,7 @@ class _VyseSearchFieldState extends State<VyseSearchField> {
                   duration: const Duration(milliseconds: 140),
                   width: 26,
                   height: 26,
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: hovered ? .2 : .1)),
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: VyseColors.ink.withValues(alpha: hovered ? .2 : .1)),
                   child: const Icon(Icons.close_rounded, size: 15),
                 ),
               ),
@@ -271,12 +279,40 @@ class FilterChipPill extends StatelessWidget {
   /// tabs lands on it. Wrap the row in a `DpadRail`.
   final bool tab;
 
+  // phone and PC: M3's filter chip; a TV: the white pill when selected, bare text otherwise
+  // VyseTV's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
   @override
-  Widget build(BuildContext context) => Pressable(
+  Widget build(BuildContext context) => classicLook ? _vyse(context) : _m3(context);
+
+  Widget _m3(BuildContext context) {
+    if (!tvLook) return M3Chip(label: label, selected: selected, icon: icon, onTap: onTap, autofocusFallback: tab && selected);
+    return Pressable(
+      onTap: onTap,
+      autofocusFallback: tab && selected,
+      builder: (context, hovered, pressed) {
+        final fg = selected ? Colors.black : (hovered ? VyseColors.text : VyseColors.textDim);
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          padding: EdgeInsets.fromLTRB(icon == null ? 14 : 11, 8, 14, 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            color: selected ? Colors.white : VyseColors.ink.withValues(alpha: hovered ? .1 : 0),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (icon != null) ...[Icon(icon, size: 15, color: fg), const SizedBox(width: 6)],
+            Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: fg)),
+          ]),
+        );
+      },
+    );
+  }
+
+  Widget _vyse(BuildContext context) => Pressable(
         onTap: onTap,
         autofocusFallback: tab && selected,
         builder: (context, hovered, pressed) {
-          final fg = selected ? Colors.black : (hovered ? VyseColors.text : VyseColors.textDim);
+          final fg = selected ? VyseColors.onPill : (hovered ? VyseColors.text : VyseColors.textDim);
           return AnimatedScale(
             scale: pressed ? .94 : 1,
             duration: const Duration(milliseconds: 120),
@@ -286,7 +322,7 @@ class FilterChipPill extends StatelessWidget {
               padding: EdgeInsets.fromLTRB(icon == null ? 14 : 11, 8, 14, 8),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(20),
-                color: selected ? Colors.white : Colors.white.withValues(alpha: hovered ? .1 : 0),
+                color: selected ? VyseColors.pill(false) : VyseColors.ink.withValues(alpha: hovered ? .1 : 0),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 if (icon != null) ...[Icon(icon, size: 15, color: fg), const SizedBox(width: 6)],
@@ -318,13 +354,13 @@ class EmptyState extends StatelessWidget {
               Container(
                 width: 64,
                 height: 64,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: .05)),
+                decoration: BoxDecoration(shape: BoxShape.circle, color: VyseColors.ink.withValues(alpha: .05)),
                 child: Icon(icon, size: 28, color: VyseColors.textDim),
               ),
               const SizedBox(height: 16),
               Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
               const SizedBox(height: 6),
-              Text(body, textAlign: TextAlign.center, style: const TextStyle(color: VyseColors.textDim, fontSize: 13)),
+              Text(body, textAlign: TextAlign.center, style: TextStyle(color: VyseColors.textDim, fontSize: 13)),
               if (action != null) ...[
                 const SizedBox(height: 16),
                 TextButton(onPressed: action!.$2, child: Text(action!.$1)),
@@ -428,7 +464,7 @@ class NetImage extends StatelessWidget {
         fadeInDuration: const Duration(milliseconds: 300),
         placeholder: (_, _) {
           final copy = decodedCopy(u, except: width);
-          return copy == null ? const ColoredBox(color: VyseColors.surface) : Image(image: copy, fit: fit);
+          return copy == null ? ColoredBox(color: VyseColors.surface) : Image(image: copy, fit: fit);
         },
         errorWidget: (_, _, _) => empty,
       );

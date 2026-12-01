@@ -87,7 +87,7 @@ class _YtArtistPageState extends State<YtArtistPage> {
               actions: a == null
                   ? const []
                   : [
-                      PillButton(accent: accentOf(context), primary: true, icon: Icons.play_arrow_rounded, label: 'Play', onTap: () => MusicPlayer.instance.playQueue(ytTracks(a.songs))),
+                      PillButton(primary: true, icon: Icons.play_arrow_rounded, label: 'Play', onTap: () => MusicPlayer.instance.playQueue(ytTracks(a.songs))),
                       PillButton(icon: Icons.shuffle_rounded, label: 'Shuffle', onTap: () => _shuffle(a)),
                       if (a.songs.isNotEmpty) PillButton(icon: Icons.sensors_rounded, label: 'Radio', onTap: () => MusicPlayer.instance.startRadio(ytTrack(a.songs.first))),
                       ListenableBuilder(
@@ -149,13 +149,13 @@ class _YtArtistPageState extends State<YtArtistPage> {
                       padding: const EdgeInsets.all(18),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(14),
-                        color: Colors.white.withValues(alpha: hovered ? .07 : .045),
+                        color: VyseColors.ink.withValues(alpha: hovered ? .07 : .045),
                         border: Border.all(color: VyseColors.stroke),
                       ),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         if (a.listeners != null) Text(a.listeners!, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                         if (a.listeners != null) const SizedBox(height: 8),
-                        Text(a.description, maxLines: _about ? null : 4, overflow: _about ? null : TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, height: 1.5, color: Color(0xFFC3C7D4))),
+                        Text(a.description, maxLines: _about ? null : 4, overflow: _about ? null : TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, height: 1.5, color: VyseColors.textSoft)),
                         const SizedBox(height: 6),
                         Text(_about ? 'Show less' : 'Read more', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: accentOf(context))),
                       ]),
@@ -240,12 +240,12 @@ class _NumberedSong extends StatelessWidget {
     final tracks = ytTracks(queue);
     final t = ytTrack(item);
     return Row(children: [
-      SizedBox(width: 30, child: Text('${index + 1}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: VyseColors.textFaint, fontWeight: FontWeight.w700))),
+      SizedBox(width: 30, child: Text('${index + 1}', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: VyseColors.textFaint, fontWeight: FontWeight.w700))),
       Expanded(child: TrackRow(track: t, queue: tracks, index: index)),
       if (item.plays != null && !Layout.isPhone(context))
         SizedBox(
           width: 110,
-          child: Text(item.plays!.replaceAll(' plays', ''), textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, color: VyseColors.textFaint)),
+          child: Text(item.plays!.replaceAll(' plays', ''), textAlign: TextAlign.right, style: TextStyle(fontSize: 12, color: VyseColors.textFaint)),
         ),
     ]);
   }
@@ -292,7 +292,7 @@ class _YtAlbumPageState extends State<YtAlbumPage> {
               actions: a == null
                   ? const []
                   : [
-                      PillButton(accent: accentOf(context), primary: true, icon: Icons.play_arrow_rounded, label: 'Play', onTap: () => MusicPlayer.instance.playQueue(tracks)),
+                      PillButton(primary: true, icon: Icons.play_arrow_rounded, label: 'Play', onTap: () => MusicPlayer.instance.playQueue(tracks)),
                       PillButton(icon: Icons.shuffle_rounded, label: 'Shuffle', onTap: () => MusicPlayer.instance.playQueue(tracks, shuffled: true)),
                       ListenableBuilder(
                         listenable: MusicLibrary.changes,
@@ -333,7 +333,7 @@ class _YtAlbumPageState extends State<YtAlbumPage> {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(Layout.inset(context), 0, pageRight(context), 20),
-                  child: Text(a.description, maxLines: 6, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, height: 1.5, color: VyseColors.textDim)),
+                  child: Text(a.description, maxLines: 6, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, height: 1.5, color: VyseColors.textDim)),
                 ),
               ),
             for (final s in a.more) SliverToBoxAdapter(child: YtShelfView(shelf: s)),
@@ -393,12 +393,12 @@ class _YtPlaylistPageState extends State<YtPlaylistPage> {
               lines: [
                 if (p != null) MetaLine(parts: [(p.author, null), (p.info.replaceAll(' • ', ' · '), null)]),
                 if (p != null && p.description.isNotEmpty)
-                  Text(p.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim)),
+                  Text(p.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VyseColors.textDim)),
               ],
               actions: p == null
                   ? const []
                   : [
-                      PillButton(accent: accentOf(context), primary: true, icon: Icons.play_arrow_rounded, label: 'Play', onTap: () => MusicPlayer.instance.playQueue(tracks)),
+                      PillButton(primary: true, icon: Icons.play_arrow_rounded, label: 'Play', onTap: () => MusicPlayer.instance.playQueue(tracks)),
                       PillButton(icon: Icons.shuffle_rounded, label: 'Shuffle', onTap: () => MusicPlayer.instance.playQueue(tracks, shuffled: true)),
                       if (!widget.id.startsWith('RD'))
                         ListenableBuilder(
@@ -479,10 +479,10 @@ class _FilterBox extends StatelessWidget {
       style: const TextStyle(fontSize: 13),
       decoration: InputDecoration(
         hintText: hint,
-        hintStyle: const TextStyle(color: VyseColors.textFaint),
-        prefixIcon: const Icon(Icons.search_rounded, size: 18, color: VyseColors.textFaint),
+        hintStyle: TextStyle(color: VyseColors.textFaint),
+        prefixIcon: Icon(Icons.search_rounded, size: 18, color: VyseColors.textFaint),
         filled: true,
-        fillColor: Colors.white.withValues(alpha: .06),
+        fillColor: VyseColors.ink.withValues(alpha: .06),
         contentPadding: EdgeInsets.zero,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(99), borderSide: BorderSide.none),
       ),
@@ -516,12 +516,12 @@ class _MyPlaylistPageState extends State<MyPlaylistPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF101118),
+        backgroundColor: VyseColors.bg,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text('Delete ${p.name}?', style: const TextStyle(fontWeight: FontWeight.w800)),
-        content: const Text("It's removed from every device you're signed in on.", style: TextStyle(color: VyseColors.textDim, height: 1.4)),
+        content: Text("It's removed from every device you're signed in on.", style: TextStyle(color: VyseColors.textDim, height: 1.4)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel', style: TextStyle(color: VyseColors.text))),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Cancel', style: TextStyle(color: VyseColors.text))),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFF4D4F), foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx, true),
@@ -563,10 +563,10 @@ class _MyPlaylistPageState extends State<MyPlaylistPage> {
                   if (p.seconds > 0) (totalTime(p.seconds), null),
                 ]),
                 if (p.description.isNotEmpty)
-                  Text(p.description, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim)),
+                  Text(p.description, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VyseColors.textDim)),
               ],
               actions: [
-                PillButton(accent: accentOf(context), primary: true, icon: Icons.play_arrow_rounded, label: 'Play', onTap: p.tracks.isEmpty ? null : () => MusicPlayer.instance.playQueue(p.tracks)),
+                PillButton(primary: true, icon: Icons.play_arrow_rounded, label: 'Play', onTap: p.tracks.isEmpty ? null : () => MusicPlayer.instance.playQueue(p.tracks)),
                 PillButton(icon: Icons.shuffle_rounded, label: 'Shuffle', onTap: p.tracks.isEmpty ? null : () => MusicPlayer.instance.playQueue(p.tracks, shuffled: true)),
                 if (mine) ...[
                   RoundAction(icon: Icons.edit_rounded, tooltip: 'Edit', onTap: () => showPlaylistEditor(context, existing: p)),
@@ -641,7 +641,7 @@ class _MoveButton extends StatelessWidget {
     iconSize: 18,
     visualDensity: VisualDensity.compact,
     color: VyseColors.textFaint,
-    disabledColor: Colors.white12,
+    disabledColor: VyseColors.ink.withValues(alpha: .12),
     onPressed: onTap,
     icon: Icon(icon),
   );
@@ -688,7 +688,7 @@ class _LikedSongsPageState extends State<LikedSongsPage> {
                 MetaLine(parts: [(songCount(tracks.length), null), if (secs > 0) (totalTime(secs), null)]),
               ],
               actions: [
-                PillButton(accent: accentOf(context), primary: true, icon: Icons.play_arrow_rounded, label: 'Play', onTap: tracks.isEmpty ? null : () => MusicPlayer.instance.playQueue(tracks)),
+                PillButton(primary: true, icon: Icons.play_arrow_rounded, label: 'Play', onTap: tracks.isEmpty ? null : () => MusicPlayer.instance.playQueue(tracks)),
                 PillButton(icon: Icons.shuffle_rounded, label: 'Shuffle', onTap: tracks.isEmpty ? null : () => MusicPlayer.instance.playQueue(tracks, shuffled: true)),
                 if (widget.others != null)
                   RoundAction(
@@ -928,7 +928,7 @@ class _ArtTile extends StatelessWidget {
     const SizedBox(height: 8),
     Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
     const SizedBox(height: 2),
-    Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: VyseColors.textFaint)),
+    Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: VyseColors.textFaint)),
   ]);
 }
 
@@ -1052,7 +1052,7 @@ class MoodChip extends StatelessWidget {
           height: 48,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(10),
-            color: Colors.white.withValues(alpha: hovered ? .11 : .06),
+            color: VyseColors.ink.withValues(alpha: hovered ? .11 : .06),
             border: Border.all(color: VyseColors.stroke),
           ),
           clipBehavior: Clip.antiAlias,

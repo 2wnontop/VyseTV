@@ -11,10 +11,13 @@ import '../core/baked_gradient.dart';
 import '../core/platform/tizen_tv.dart';
 import '../core/theme.dart';
 import '../core/lean.dart';
+import '../core/tv_theme.dart' show tvLook;
 import '../dpad/dpad_traversal.dart' show DpadLoading;
 import '../dpad/focus_theme.dart';
 import '../dpad/focusable_wrapper.dart';
 import '../dpad/input_mode_tracker.dart';
+import 'm3.dart';
+import 'tv.dart' show TvButton;
 
 /// Hover + press state for any tappable surface, with a pointer cursor.
 ///
@@ -39,6 +42,9 @@ class Pressable extends StatefulWidget {
     this.focusScale = 1,
     this.focusInset = EdgeInsets.zero,
     this.focusGlow = true,
+    this.focusColor,
+    this.focusBorderWidth,
+    this.onFocusChange,
   });
 
   final Widget Function(BuildContext context, bool hovered, bool pressed) builder;
@@ -82,6 +88,14 @@ class Pressable extends StatefulWidget {
   /// The soft glow around the ring.
   final bool focusGlow;
 
+  /// The ring's colour (transparent: no ring, for a control whose colour shows its focus) and
+  /// width. Null: the theme's.
+  final Color? focusColor;
+  final double? focusBorderWidth;
+
+  /// Told when focus arrives or leaves (whether or not a D-pad is in charge).
+  final ValueChanged<bool>? onFocusChange;
+
   @override
   State<Pressable> createState() => _PressableState();
 }
@@ -122,13 +136,18 @@ class _PressableState extends State<Pressable> {
       onSelect: widget.onTap == null ? null : _select,
       onLongPress: widget.onLongPress,
       enableLongPress: widget.onLongPress != null,
-      onFocusChange: (focused) => setState(() => _focused = focused),
+      onFocusChange: (focused) {
+        setState(() => _focused = focused);
+        widget.onFocusChange?.call(focused);
+      },
       borderRadius: widget.focusRadius ?? FocusTheme.defaultBorderRadius,
       matchChildShape: widget.focusRadius == null,
       disableScale: widget.focusScale == 1,
       focusScale: widget.focusScale,
       focusInset: widget.focusInset,
       useFocusGlow: widget.focusGlow,
+      focusColor: widget.focusColor,
+      focusBorderWidth: widget.focusBorderWidth,
       child: MouseRegion(
         cursor: widget.onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovered = true),
@@ -170,9 +189,9 @@ void comingSoon(BuildContext context, String what) => showToast(
       Text.rich(
         TextSpan(children: [
           TextSpan(text: what, style: const TextStyle(fontWeight: FontWeight.w700)),
-          const TextSpan(text: '  is coming soon', style: TextStyle(color: VyseColors.textDim)),
+          TextSpan(text: '  is coming soon', style: TextStyle(color: VyseColors.textDim)),
         ]),
-        style: const TextStyle(fontSize: 13, color: VyseColors.text),
+        style: TextStyle(fontSize: 13, color: VyseColors.text),
       ),
     );
 
@@ -192,7 +211,7 @@ void showToast(BuildContext context, Widget message, {IconData icon = Icons.auto
   final Widget panel = Glass(
     radius: 14,
     solid: true,
-    borderColor: Colors.white.withValues(alpha: .14),
+    borderColor: VyseColors.ink.withValues(alpha: .14),
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
     child: Row(children: [
       Icon(icon, size: 18, color: VyseColors.accent),
@@ -204,7 +223,7 @@ void showToast(BuildContext context, Widget message, {IconData icon = Icons.auto
           child: message,
         ),
       ),
-      if (onTap != null) const Icon(Icons.chevron_right_rounded, size: 18, color: VyseColors.textDim),
+      if (onTap != null) Icon(Icons.chevron_right_rounded, size: 18, color: VyseColors.textDim),
     ]),
   );
   messenger.showSnackBar(
@@ -248,7 +267,7 @@ void _toastAbove(OverlayState overlay, Widget message, {required IconData icon, 
   final Widget panel = Glass(
     radius: 14,
     solid: true,
-    borderColor: Colors.white.withValues(alpha: .14),
+    borderColor: VyseColors.ink.withValues(alpha: .14),
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
     child: Row(mainAxisSize: MainAxisSize.min, children: [
       Icon(icon, size: 18, color: VyseColors.accent),
@@ -259,7 +278,7 @@ void _toastAbove(OverlayState overlay, Widget message, {required IconData icon, 
           child: message,
         ),
       ),
-      if (onTap != null) ...[const SizedBox(width: 6), const Icon(Icons.chevron_right_rounded, size: 18, color: VyseColors.textDim)],
+      if (onTap != null) ...[const SizedBox(width: 6), Icon(Icons.chevron_right_rounded, size: 18, color: VyseColors.textDim)],
     ]),
   );
   final entry = OverlayEntry(
@@ -315,7 +334,7 @@ class Glass extends StatelessWidget {
     this.padding,
     this.opacity = .55,
     this.blur = 22,
-    this.borderColor = VyseColors.stroke,
+    this.borderColor,
     this.solid = false,
   });
 
@@ -324,7 +343,7 @@ class Glass extends StatelessWidget {
   final EdgeInsetsGeometry? padding;
   final double opacity;
   final double blur;
-  final Color borderColor;
+  final Color? borderColor;
 
   /// The no-blur look (as on Android). For panels over the video: the player draws it on a
   /// native surface behind Flutter, where a BackdropFilter can't see it.
@@ -340,7 +359,7 @@ class Glass extends StatelessWidget {
         borderRadius: r,
         // without the blur behind it, a denser tint keeps text just as readable
         color: VyseColors.surface.withValues(alpha: light ? (opacity + .35).clamp(0, .96) : opacity),
-        border: Border.all(color: borderColor),
+        border: Border.all(color: borderColor ?? VyseColors.stroke),
       ),
       child: child,
     );
@@ -362,13 +381,13 @@ final bool lightEffects = !kIsWeb && (defaultTargetPlatform == TargetPlatform.an
 /// blended again for every frame, and most of it blends nothing: the pixels are the same, there
 /// are just fewer of them.
 class Scrim extends StatelessWidget {
-  const Scrim.left({super.key, required this.alphas, required this.stops, this.color = VyseColors.bg})
+  const Scrim.left({super.key, required this.alphas, required this.stops, this.color})
     : _from = Alignment.centerLeft,
       _to = Alignment.centerRight;
-  const Scrim.bottom({super.key, required this.alphas, required this.stops, this.color = VyseColors.bg})
+  const Scrim.bottom({super.key, required this.alphas, required this.stops, this.color})
     : _from = Alignment.bottomCenter,
       _to = Alignment.topCenter;
-  const Scrim.top({super.key, required this.alphas, required this.stops, this.color = VyseColors.bg})
+  const Scrim.top({super.key, required this.alphas, required this.stops, this.color})
     : _from = Alignment.topCenter,
       _to = Alignment.bottomCenter;
 
@@ -378,7 +397,9 @@ class Scrim extends StatelessWidget {
   /// Where each of [alphas] sits, as a fraction of the whole box from the scrim's edge. The
   /// last one is how far the scrim reaches.
   final List<double> stops;
-  final Color color;
+
+  /// The page's colour unless given.
+  final Color? color;
   final Alignment _from, _to;
 
   @override
@@ -395,7 +416,7 @@ class Scrim extends StatelessWidget {
         gradient: LinearGradient(
           begin: _from,
           end: _to,
-          colors: [for (final a in alphas) color.withValues(alpha: a)],
+          colors: [for (final a in alphas) (color ?? VyseColors.bg).withValues(alpha: a)],
           stops: [for (final s in stops) s / reach],
         ),
       ),
@@ -552,7 +573,7 @@ class VyseWordmark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text.rich(
-        TextSpan(children: const [
+        TextSpan(children: [
           TextSpan(text: 'Vyse'),
           TextSpan(text: 'TV', style: TextStyle(color: VyseColors.accent)),
         ]),
@@ -654,7 +675,7 @@ class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
             shaderCallback: (bounds) {
               final dx = bounds.width * 3 * c.value - bounds.width;
               return LinearGradient(
-                colors: const [VyseColors.surface, VyseColors.surfaceHi, VyseColors.surface],
+                colors: [VyseColors.surface, VyseColors.surfaceHi, VyseColors.surface],
                 stops: const [.35, .5, .65],
                 transform: _Slide(dx),
               ).createShader(Rect.fromLTWH(0, 0, bounds.width, bounds.height));
@@ -707,8 +728,8 @@ class GlassIconButton extends StatelessWidget {
             height: size,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: Colors.white.withValues(alpha: hovered ? .2 : .1),
-              border: Border.all(color: Colors.white.withValues(alpha: hovered ? .35 : .14)),
+              color: VyseColors.ink.withValues(alpha: hovered ? .2 : .1),
+              border: Border.all(color: VyseColors.ink.withValues(alpha: hovered ? .35 : .14)),
             ),
             child: Icon(icon, size: size * .45, color: VyseColors.text),
           ),
@@ -731,18 +752,32 @@ class PillButton extends StatelessWidget {
   final String label;
   final IconData icon;
   final bool primary;
-  final bool expand;
 
-  /// A primary pill in this colour instead of white (Music follows the Appearance theme).
+  /// VyseTV's own look: a primary pill in this colour instead of white.
   final Color? accent;
+
+  /// As wide as it is given (phone and PC).
+  final bool expand;
   final VoidCallback? onTap;
 
+  // filled for the main one; outlined (TV) or tonal (phone and PC) for the rest
+  // VyseTV's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
   @override
-  Widget build(BuildContext context) => Pressable(
+  Widget build(BuildContext context) => classicLook ? _vyse(context) : _m3(context);
+
+  Widget _m3(BuildContext context) {
+    final tap = onTap ?? () => comingSoon(context, label);
+    if (tvLook) {
+      return primary ? TvButton(icon: icon, label: label, onTap: tap) : TvButton.outlined(icon: icon, label: label, onTap: tap);
+    }
+    return M3Button(icon: icon, label: label, onTap: tap, expand: expand, kind: primary ? M3Kind.filled : M3Kind.tonal);
+  }
+
+  Widget _vyse(BuildContext context) => Pressable(
         onTap: onTap ?? () => comingSoon(context, label),
         builder: (context, hovered, pressed) {
           final a = primary ? accent : null;
-          final fg = a != null ? (a.computeLuminance() > .3 ? Colors.black : Colors.white) : (primary ? Colors.black : VyseColors.text);
+          final fg = a != null ? (a.computeLuminance() > .3 ? Colors.black : Colors.white) : (primary ? VyseColors.onPill : VyseColors.text);
           return AnimatedScale(
             scale: pressed ? .95 : (hovered ? 1.03 : 1),
             duration: const Duration(milliseconds: 160),
@@ -756,9 +791,9 @@ class PillButton extends StatelessWidget {
                 color: a != null
                     ? (hovered ? Color.lerp(a, Colors.white, .15) : a)
                     : primary
-                    ? (hovered ? Colors.white : const Color(0xFFF1F1F5))
-                    : Colors.white.withValues(alpha: hovered ? .2 : .1),
-                border: primary ? null : Border.all(color: Colors.white.withValues(alpha: .14)),
+                    ? VyseColors.pill(hovered, rest: const Color(0xFFF1F1F5), lit: Colors.white)
+                    : VyseColors.ink.withValues(alpha: hovered ? .2 : .1),
+                border: primary ? null : Border.all(color: VyseColors.ink.withValues(alpha: .14)),
                 boxShadow: primary && hovered
                     ? [BoxShadow(color: (a ?? Colors.white).withValues(alpha: a != null ? .45 : .25), blurRadius: 24)]
                     : null,

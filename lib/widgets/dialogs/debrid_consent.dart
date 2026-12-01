@@ -32,13 +32,13 @@ Future<bool> allowDebridInRoom(BuildContext context) async {
           'streaming from several places at once, which some services limit or block.\n\n'
           'This can put your account, and with some services your API key, at risk. Only allow it for people you trust.'
           '${Debrid.provider == DebridProvider.torBox ? '\n\nWith TorBox the link has your API key in it, so someone in the room could take the key.' : ''}',
-          style: const TextStyle(color: VyseColors.textDim, height: 1.5),
+          style: TextStyle(color: VyseColors.textDim, height: 1.5),
         ),
       ),
       actions: [
         TextButton(autofocus: true, onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
         FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: VyseColors.accent, foregroundColor: Colors.black),
+          style: FilledButton.styleFrom(backgroundColor: VyseColors.accent, foregroundColor: VyseColors.onAccent),
           onPressed: () => Navigator.pop(ctx, true),
           child: const Text('Allow', style: TextStyle(fontWeight: FontWeight.w800)),
         ),

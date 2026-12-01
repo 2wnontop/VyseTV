@@ -509,13 +509,13 @@ class _SourcesPageState extends State<SourcesPage> {
   Future<void> _showNotice(AddonStream s) => showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
-      backgroundColor: VyseColors.surface,
+      backgroundColor: VyseDark.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       title: Text('${s.addon.name} says', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
-          child: Text(s.text.isEmpty ? 'Nothing more than that.' : s.text, style: const TextStyle(color: VyseColors.textDim, height: 1.5)),
+          child: Text(s.text.isEmpty ? 'Nothing more than that.' : s.text, style: TextStyle(color: VyseDark.textDim, height: 1.5)),
         ),
       ),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
@@ -565,7 +565,7 @@ class _SourcesPageState extends State<SourcesPage> {
     },
     child: Material(
       // over the player: dimmed and blurred, the video still moving underneath
-      color: widget.overlay ? Colors.transparent : VyseColors.bg,
+      color: widget.overlay ? Colors.transparent : VyseDark.bg,
       child: _Backdrop(
         on: widget.overlay,
         child: FutureBuilder<_Info>(
@@ -607,7 +607,7 @@ class _SourcesPageState extends State<SourcesPage> {
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [Color(0x8C000000), Color(0x00000000), Color(0xE607080F), VyseColors.bg],
+                      colors: [Color(0x8C000000), Color(0x00000000), Color(0xE6121212), VyseDark.bg],
                       stops: [0, .32, .82, 1],
                     ),
                   ),
@@ -693,11 +693,11 @@ class _SourcesPageState extends State<SourcesPage> {
                               const Text('Sources', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -.5)),
                               const SizedBox(width: 12),
                               if (_loading)
-                                const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 1.8, color: VyseColors.textDim))
+                                const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 1.8, color: VyseDark.textDim))
                               else
                                 Text(
                                   '${_everything.length}',
-                                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: VyseColors.textFaint),
+                                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: VyseDark.textFaint),
                                 ),
                             ],
                           ),
@@ -850,7 +850,7 @@ class _SourcesPageState extends State<SourcesPage> {
             ],
           )),
         ),
-        const Divider(height: 1, thickness: 1, color: VyseColors.stroke),
+        const Divider(height: 1, thickness: 1, color: VyseDark.stroke),
         const SizedBox(height: 14),
         phone
             ? SizedBox(
@@ -928,7 +928,7 @@ class _SourcesPageState extends State<SourcesPage> {
                   child: Center(
                     child: TextButton(
                       onPressed: _builtIn,
-                      child: const Text('Play with VyseTV’s servers instead', style: TextStyle(color: VyseColors.textDim, fontSize: 13)),
+                      child: const Text('Play with VyseTV’s servers instead', style: TextStyle(color: VyseDark.textDim, fontSize: 13)),
                     ),
                   ),
                 )
@@ -974,11 +974,11 @@ class _Backdrop extends StatelessWidget {
               // interface, where a blur can't reach it, so this one blurred nothing and still
               // cost an off-screen copy of the screen for every frame.
               child: Lean.on
-                  ? const ColoredBox(color: Color(0xB807080F))
+                  ? const ColoredBox(color: Color(0xB8121212))
                   : ClipRect(
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                  child: const ColoredBox(color: Color(0xB807080F)),
+                  child: const ColoredBox(color: Color(0xB8121212)),
                 ),
               ),
             ),
@@ -997,13 +997,13 @@ class _LeanArt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const bg = VyseColors.bg;
+    const bg = VyseDark.bg;
     final u = url;
     return Stack(
       fit: StackFit.expand,
       children: [
         if (u == null)
-          ColoredBox(color: Color.lerp(bg, VyseColors.surface, .5)!)
+          ColoredBox(color: Color.lerp(bg, VyseDark.surface, .5)!)
         else
           LayoutBuilder(
             builder: (context, c) => CachedNetworkImage(
@@ -1018,8 +1018,8 @@ class _LeanArt extends StatelessWidget {
               errorWidget: (_, _, _) => const ColoredBox(color: bg),
             ),
           ),
-        const Scrim.left(alphas: [1, .4, 0], stops: [0, .35, .7]),
-        const Scrim.bottom(alphas: [1, 0], stops: [0, .45]),
+        Scrim.left(alphas: [1, .4, 0], stops: [0, .35, .7]),
+        Scrim.bottom(alphas: [1, 0], stops: [0, .45]),
       ],
     );
   }
@@ -1031,7 +1031,7 @@ class _Art extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => url == null
-      ? const ColoredBox(color: VyseColors.surface)
+      ? const ColoredBox(color: VyseDark.surface)
       : LayoutBuilder(
           builder: (context, c) => CachedNetworkImage(
             imageUrl: url!,
@@ -1039,8 +1039,8 @@ class _Art extends StatelessWidget {
             alignment: Alignment.topCenter,
             memCacheWidth: _wideDecode(context, c),
             fadeInDuration: const Duration(milliseconds: 400),
-            placeholder: (_, _) => const ColoredBox(color: VyseColors.bg),
-            errorWidget: (_, _, _) => const ColoredBox(color: VyseColors.bg),
+            placeholder: (_, _) => const ColoredBox(color: VyseDark.bg),
+            errorWidget: (_, _, _) => const ColoredBox(color: VyseDark.bg),
           ),
         );
 }
@@ -1065,7 +1065,7 @@ class _Back extends StatelessWidget {
         shape: BoxShape.circle,
         color: Colors.white.withValues(alpha: hovered ? .14 : .07),
       ),
-      child: const Icon(Icons.arrow_back_rounded, size: 20, color: VyseColors.text),
+      child: const Icon(Icons.arrow_back_rounded, size: 20, color: VyseDark.text),
     ),
   );
 }
@@ -1108,7 +1108,7 @@ class _Heading extends StatelessWidget {
           SizedBox(height: compact ? 10 : 16),
           Text(
             info.episode!.toUpperCase(),
-            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 1.3, color: VyseColors.textDim),
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 1.3, color: VyseDark.textDim),
           ),
           const SizedBox(height: 3),
           Text(
@@ -1122,7 +1122,7 @@ class _Heading extends StatelessWidget {
           SizedBox(height: compact ? 6 : 10),
           Text(
             info.meta.join('   ·   '),
-            style: const TextStyle(fontSize: 13, color: VyseColors.textDim, fontWeight: FontWeight.w600),
+            style: const TextStyle(fontSize: 13, color: VyseDark.textDim, fontWeight: FontWeight.w600),
           ),
         ],
       ],
@@ -1156,12 +1156,12 @@ class _Tab extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 14.5,
                   fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                  color: selected || hovered ? VyseColors.text : VyseColors.textDim,
+                  color: selected || hovered ? VyseDark.text : VyseDark.textDim,
                 ),
               ),
               const SizedBox(width: 7),
               if (loading)
-                const SizedBox.square(dimension: 10, child: CircularProgressIndicator(strokeWidth: 1.5, color: VyseColors.textFaint))
+                const SizedBox.square(dimension: 10, child: CircularProgressIndicator(strokeWidth: 1.5, color: VyseDark.textFaint))
               else if (failed)
                 const Tooltip(
                   message: "This addon didn't answer",
@@ -1170,7 +1170,7 @@ class _Tab extends StatelessWidget {
               else
                 Text(
                   '$count',
-                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: VyseColors.textFaint),
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: VyseDark.textFaint),
                 ),
             ],
           ),
@@ -1216,7 +1216,7 @@ class _Dropdown<T> extends StatelessWidget {
       elevation: 12,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: VyseColors.stroke),
+        side: const BorderSide(color: VyseDark.stroke),
       ),
       position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx + 1, at.dy + 1),
       items: [
@@ -1235,11 +1235,11 @@ class _Dropdown<T> extends StatelessWidget {
       width: 180,
       child: Row(
         children: [
-          SizedBox(width: 22, child: on ? const Icon(Icons.check_rounded, size: 16, color: VyseColors.accent) : null),
+          SizedBox(width: 22, child: on ? Icon(Icons.check_rounded, size: 16, color: VyseColors.accent) : null),
           Expanded(
             child: Text(label, style: TextStyle(fontSize: 13.5, fontWeight: on ? FontWeight.w700 : FontWeight.w500)),
           ),
-          if (count != null) Text('$count', style: const TextStyle(fontSize: 12.5, color: VyseColors.textFaint)),
+          if (count != null) Text('$count', style: const TextStyle(fontSize: 12.5, color: VyseDark.textFaint)),
         ],
       ),
     ),
@@ -1255,18 +1255,18 @@ class _Dropdown<T> extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(8),
         color: active ? Colors.white.withValues(alpha: hovered ? .18 : .13) : Colors.white.withValues(alpha: hovered ? .08 : .04),
-        border: Border.all(color: active ? Colors.white.withValues(alpha: .22) : VyseColors.stroke),
+        border: Border.all(color: active ? Colors.white.withValues(alpha: .22) : VyseDark.stroke),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[Icon(icon, size: 16, color: active ? VyseColors.text : VyseColors.textDim), const SizedBox(width: 6)],
+          if (icon != null) ...[Icon(icon, size: 16, color: active ? VyseDark.text : VyseDark.textDim), const SizedBox(width: 6)],
           Text(
             label,
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: active ? VyseColors.text : VyseColors.textDim),
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: active ? VyseDark.text : VyseDark.textDim),
           ),
           const SizedBox(width: 3),
-          Icon(Icons.expand_more_rounded, size: 17, color: active ? VyseColors.text : VyseColors.textFaint),
+          Icon(Icons.expand_more_rounded, size: 17, color: active ? VyseDark.text : VyseDark.textFaint),
         ],
       ),
     ),
@@ -1291,7 +1291,7 @@ class _ClearButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 6),
           child: Text(
             'Clear',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: hovered ? VyseColors.text : VyseColors.accent),
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: hovered ? VyseDark.text : VyseColors.accent),
           ),
         ),
       ),
@@ -1323,7 +1323,7 @@ class _Opens extends StatelessWidget {
         Icon(notice ? Icons.info_outline_rounded : Icons.open_in_new_rounded, size: 14, color: VyseColors.accent),
         const SizedBox(width: 6),
         Flexible(
-          child: Text(where, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: VyseColors.accent)),
+          child: Text(where, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: VyseColors.accent)),
         ),
       ],
     );
@@ -1337,7 +1337,7 @@ class _SourceRow extends StatelessWidget {
   final VoidCallback onTap;
   final bool playing; // the one on screen now (in the player's overlay)
 
-  static const _now = Text(
+  static Widget get _now => Text(
     'NOW PLAYING',
     style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: VyseColors.accent),
   );
@@ -1427,7 +1427,7 @@ class _SourceRow extends StatelessWidget {
                               if (s.torrent) ...[_CopyMagnet(stream: s), const SizedBox(width: 6)],
                               const Padding(
                                 padding: EdgeInsets.only(top: 2),
-                                child: Icon(Icons.play_arrow_rounded, size: 22, color: VyseColors.text),
+                                child: Icon(Icons.play_arrow_rounded, size: 22, color: VyseDark.text),
                               ),
                             ],
                           ),
@@ -1442,7 +1442,7 @@ class _SourceRow extends StatelessWidget {
   }
 
   static const _descStyle = TextStyle(fontSize: 13, height: 1.5, color: Color(0xFFB4B9D2));
-  static const _headStyle = TextStyle(fontSize: 14, height: 1.4, fontWeight: FontWeight.w700, color: VyseColors.text);
+  static const _headStyle = TextStyle(fontSize: 14, height: 1.4, fontWeight: FontWeight.w700, color: VyseDark.text);
 
   static final _never = RegExp(r'(?!)');
 
@@ -1478,7 +1478,7 @@ class _CopyMagnet extends StatelessWidget {
     },
     icon: const Icon(Icons.link_rounded),
     iconSize: 18,
-    color: VyseColors.textDim,
+    color: VyseDark.textDim,
     padding: EdgeInsets.zero,
     constraints: const BoxConstraints.tightFor(width: 28, height: 28),
   );
@@ -1497,7 +1497,7 @@ class AddonLogo extends StatelessWidget {
       alignment: Alignment.center,
       child: Text(
         addon.name.isEmpty ? '?' : addon.name.characters.first.toUpperCase(),
-        style: TextStyle(fontSize: size * .42, fontWeight: FontWeight.w800, color: VyseColors.textDim),
+        style: TextStyle(fontSize: size * .42, fontWeight: FontWeight.w800, color: VyseDark.textDim),
       ),
     );
     return Tooltip(
@@ -1564,7 +1564,7 @@ class _BadgeView extends StatelessWidget {
             fontSize: 10.5,
             fontWeight: FontWeight.w800,
             letterSpacing: .3,
-            color: b.text != null && (b.text! >> 24) > 0 ? Color(b.text!) : VyseColors.textDim,
+            color: b.text != null && (b.text! >> 24) > 0 ? Color(b.text!) : VyseDark.textDim,
           ),
         ),
       ),
@@ -1654,7 +1654,7 @@ class _Note extends StatelessWidget {
       children: [
         Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
-        Text(text, style: const TextStyle(fontSize: 13.5, color: VyseColors.textDim, height: 1.45)),
+        Text(text, style: const TextStyle(fontSize: 13.5, color: VyseDark.textDim, height: 1.45)),
         const SizedBox(height: 16),
         Wrap(spacing: 10, runSpacing: 10, children: actions),
       ],

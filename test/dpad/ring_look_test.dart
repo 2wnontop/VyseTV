@@ -66,7 +66,7 @@ void main() {
           focusInset: const EdgeInsets.all(-6),
           disableScale: true,
           useFocusGlow: true,
-          child: const Text('Discord', style: TextStyle(fontSize: 13, color: VyseColors.textDim)),
+          child: Text('Discord', style: TextStyle(fontSize: 13, color: VyseColors.textDim)),
         ),
         const SizedBox(width: 40),
         FocusableWrapper(focusNode: nodes[4], borderRadius: 7, focusScale: 1.04, useFocusGlow: true, child: _poster(const Color(0xFFFFA53A), const Color(0xFFB86A10), w: 200, h: 112)),

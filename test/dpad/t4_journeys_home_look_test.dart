@@ -14,6 +14,7 @@ import 'package:vyse_tv/data/sources/addons.dart';
 import 'package:vyse_tv/data/subtitles/subtitle_style.dart';
 import 'package:vyse_tv/screens/home/home_look.dart';
 import 'package:vyse_tv/screens/home/home_page.dart';
+import 'package:vyse_tv/widgets/tv.dart' show TvCard;
 import 'package:vyse_tv/widgets/common.dart';
 import 'package:vyse_tv/widgets/hero_carousel.dart';
 import 'package:vyse_tv/widgets/media_rows.dart';
@@ -149,6 +150,8 @@ void main() {
     AppSettings.homeHero.set(false);
     await Bed.settle(t, rounds: 3);
     expect(onHome(find.byType(HeroCarousel)), findsNothing);
+    // (back at the top of the page, which looking down it left)
+    await scrollHome(t, 0);
     expect(t.getTopLeft(find.text('Continue watching')).dy, lessThan(80), reason: 'the rows start at the top');
 
     AppSettings.homeCards.set('posters');
@@ -164,18 +167,26 @@ void main() {
 
     AppSettings.homeNames.set(true);
     await Bed.settle(t, rounds: 3);
-    expect(onHome(find.byType(CardName)), findsWidgets);
-    expect(t.getSize(onHome(find.byType(PosterCard)).first).height, poster.height + CardName.height);
+    // (a TV's cards have their names under them whatever this says: the TV look's own)
+    if (OnScreens.current != Screens.tv) {
+      expect(onHome(find.byType(CardName)), findsWidgets);
+      expect(t.getSize(onHome(find.byType(PosterCard)).first).height, poster.height + CardName.height);
+    }
 
     AppSettings.homeCards.set('backdrops');
     AppSettings.homeLogos.set(false);
     await Bed.settle(t, rounds: 3);
     expect(await Bed.anywhereOnHome(t, onHome(find.byType(PosterCard))), isFalse);
     final card = onHome(find.byType(LandscapeCard)).first;
-    expect(nameShows(t, card, t.widget<LandscapeCard>(card).media.title), isTrue, reason: 'the name, not the logo art');
+    // (a TV's cards write the name under the picture, never the logo art: the TV look's own)
+    if (OnScreens.current != Screens.tv) {
+      expect(nameShows(t, card, t.widget<LandscapeCard>(card).media.title), isTrue, reason: 'the name, not the logo art');
+    }
     AppSettings.homeLogos.set(true);
     await Bed.settle(t, rounds: 3);
-    expect(nameShows(t, card, t.widget<LandscapeCard>(card).media.title), isFalse, reason: 'the logo art again');
+    if (OnScreens.current != Screens.tv) {
+      expect(nameShows(t, card, t.widget<LandscapeCard>(card).media.title), isFalse, reason: 'the logo art again');
+    }
 
     AppSettings.homeCategories.set(false);
     await Bed.settle(t, rounds: 3);
@@ -238,7 +249,8 @@ void main() {
     await asDevice(t);
     await Bed.pumpShell(t);
     await Bed.dpadMode(t);
-    expect(Bed.focused(), contains('_PlayButton'));
+    // (the TV look's Play is its own button, in the hero's row of them)
+    expect(Bed.focused(), OnScreens.current == Screens.tv ? contains("TvButton in _Actions") : contains('_PlayButton'));
     if (OnScreens.current == Screens.tv) {
       await Bed.up(t);
       await Bed.settle(t, rounds: 4);
@@ -287,7 +299,8 @@ void main() {
     await Bed.back(t);
     await Bed.settle(t);
     expect(onHome(find.byType(HeroCarousel)), findsNothing);
-    expect(onHome(find.byType(CardName)), findsWidgets);
+    // (the TV look writes the name under every card itself)
+    expect(onHome(find.byType(OnScreens.current == Screens.tv ? TvCard : CardName)), findsWidgets);
   }, variant: screens);
 
   test('the phone page has the same choices', () async {

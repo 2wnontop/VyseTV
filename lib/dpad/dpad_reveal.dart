@@ -18,6 +18,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show CacheExtentStyle, RenderAbstractViewport, RenderViewportBase;
 
+import '../core/interface_scale.dart' show InterfaceScale; // VyseTV
 import 'focus_theme.dart';
 
 /// What the app's own furniture covers at each edge of the window: the window bar at the top,
@@ -91,7 +92,9 @@ abstract final class DpadReveal {
     final view = View.maybeOf(context);
     if (view == null) return Rect.largest;
     final size = view.physicalSize / view.devicePixelRatio;
-    return DpadInsets.of(context).deflateRect(Offset.zero & size);
+    // VyseTV: the insets are the app's points, the window the screen's; at an Interface size
+    // other than 100% they differ
+    return (DpadInsets.of(context) * InterfaceScale.factor).deflateRect(Offset.zero & size);
   }
 
   /// The part of the window in which a control at [context] can be seen in full: inside every

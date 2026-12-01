@@ -387,14 +387,14 @@ class _RoomPageState extends State<RoomPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF101118),
+        backgroundColor: VyseColors.bg,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text('Remove ${m.name}?', style: const TextStyle(fontWeight: FontWeight.w800)),
-        content: const Text("They can't come back for 10 minutes.", style: TextStyle(color: VyseColors.textDim)),
+        content: Text("They can't come back for 10 minutes.", style: TextStyle(color: VyseColors.textDim)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel', style: TextStyle(color: VyseColors.text)),
+            child: Text('Cancel', style: TextStyle(color: VyseColors.text)),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFF4D4F), foregroundColor: Colors.white),
@@ -419,7 +419,7 @@ class _RoomPageState extends State<RoomPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.meeting_room_outlined, size: 40, color: VyseColors.textFaint),
+              Icon(Icons.meeting_room_outlined, size: 40, color: VyseColors.textFaint),
               const SizedBox(height: 12),
               const Text("You're not in a room.", style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
               const SizedBox(height: 12),
@@ -558,7 +558,7 @@ class _RoomPageState extends State<RoomPage> {
                           ),
                           Container(
                             width: chatWidth,
-                            decoration: const BoxDecoration(
+                            decoration: BoxDecoration(
                               border: Border(left: BorderSide(color: VyseColors.stroke)),
                             ),
                             child: chat,
@@ -586,7 +586,7 @@ class _RoomPageState extends State<RoomPage> {
                             ),
                           ),
                         if (showBar) Padding(padding: EdgeInsets.fromLTRB(side, showStage ? 0 : 8, side, 8), child: bar),
-                        const Divider(height: 1, color: VyseColors.stroke),
+                        Divider(height: 1, color: VyseColors.stroke),
                         Expanded(child: chat),
                       ],
                     );
@@ -611,7 +611,7 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: EdgeInsets.fromLTRB(side - 8, Layout.windowChrome(context) + 10, pageRight(context), 12),
-    decoration: const BoxDecoration(
+    decoration: BoxDecoration(
       border: Border(bottom: BorderSide(color: VyseColors.stroke)),
     ),
     // One row at every width: Back, the room's name and topic (which give way first), then the
@@ -625,7 +625,7 @@ class _Header extends StatelessWidget {
               IconButton(
                 tooltip: 'Back',
                 onPressed: () => Navigator.of(context).maybePop(),
-                icon: const Icon(Icons.arrow_back_rounded, color: VyseColors.textDim),
+                icon: Icon(Icons.arrow_back_rounded, color: VyseColors.textDim),
               ),
             const SizedBox(width: 4),
             Expanded(
@@ -648,7 +648,7 @@ class _Header extends StatelessWidget {
                       const SizedBox(width: 8),
                       Text(
                         '${room.size}/${room.limit}',
-                        style: const TextStyle(fontSize: 13, color: VyseColors.textDim, fontWeight: FontWeight.w700),
+                        style: TextStyle(fontSize: 13, color: VyseColors.textDim, fontWeight: FontWeight.w700),
                       ),
                     ],
                   ),
@@ -657,7 +657,7 @@ class _Header extends StatelessWidget {
                       room.topic,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13, color: VyseColors.textDim),
+                      style: TextStyle(fontSize: 13, color: VyseColors.textDim),
                     ),
                 ],
               ),
@@ -674,16 +674,16 @@ class _Header extends StatelessWidget {
                   duration: const Duration(milliseconds: 140),
                   padding: EdgeInsets.symmetric(horizontal: narrow ? 10 : 12, vertical: 8),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: hovered ? .12 : .07),
+                    color: VyseColors.ink.withValues(alpha: hovered ? .12 : .07),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.vpn_key_outlined, size: 15, color: VyseColors.textDim),
+                      Icon(Icons.vpn_key_outlined, size: 15, color: VyseColors.textDim),
                       SizedBox(width: narrow ? 6 : 8),
                       Text(room.code, style: TextStyle(fontSize: narrow ? 13 : 14, fontWeight: FontWeight.w800, letterSpacing: narrow ? 1.2 : 2.5)),
-                      if (!narrow) ...[const SizedBox(width: 8), const Icon(Icons.copy_rounded, size: 14, color: VyseColors.textFaint)],
+                      if (!narrow) ...[const SizedBox(width: 8), Icon(Icons.copy_rounded, size: 14, color: VyseColors.textFaint)],
                     ],
                   ),
                 ),
@@ -694,7 +694,7 @@ class _Header extends StatelessWidget {
                 tooltip: 'Room settings',
                 color: VyseColors.surfaceHi,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                icon: const Icon(Icons.tune_rounded, color: VyseColors.textDim),
+                icon: Icon(Icons.tune_rounded, color: VyseColors.textDim),
                 onSelected: (v) {
                   switch (v) {
                     case 'edit':
@@ -905,7 +905,7 @@ class _VoiceBar extends StatelessWidget {
               if (state == VoiceState.off)
                 PartyChipButton(icon: Icons.refresh_rounded, label: 'Reconnect', primary: true, onTap: onJoin)
               else if (state == VoiceState.connecting)
-                const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2, color: VyseColors.textDim))
+                SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2, color: VyseColors.textDim))
               else ...[
                 // (no microphone here; an Apple TV can borrow an iPhone's or iPad's)
                 if (Voice.noMic.value && AppleTv.isTv)
@@ -1026,7 +1026,7 @@ class _VoiceBar extends StatelessWidget {
                     value: Voice.pushToTalk.value,
                     activeThumbColor: VyseColors.accent,
                     title: const Text('Push to talk', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-                    subtitle: const Text(
+                    subtitle: Text(
                       'Your mic only sends while you hold the key or the talk button. Best without headphones, so the movie stays out of your mic.',
                       style: TextStyle(fontSize: 12, color: VyseColors.textDim),
                     ),
@@ -1043,7 +1043,7 @@ class _VoiceBar extends StatelessWidget {
                         ),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(color: Colors.white.withValues(alpha: .08), borderRadius: BorderRadius.circular(8)),
+                          decoration: BoxDecoration(color: VyseColors.ink.withValues(alpha: .08), borderRadius: BorderRadius.circular(8)),
                           child: Text(keyName(Voice.pttKey.value), style: const TextStyle(fontWeight: FontWeight.w800)),
                         ),
                         const SizedBox(width: 8),
@@ -1057,14 +1057,14 @@ class _VoiceBar extends StatelessWidget {
                         ),
                       ],
                     ),
-                  const Divider(color: VyseColors.stroke),
+                  Divider(color: VyseColors.stroke),
                   for (final (label, list, current, use) in [
                     ('Microphone', ins, Voice.inputId, Voice.useInput),
                     ('Speakers / headphones', outs, Voice.outputId, Voice.useOutput),
                   ]) ...[
                     Text(
                       label,
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: VyseColors.textDim),
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: VyseColors.textDim),
                     ),
                     const SizedBox(height: 6),
                     DropdownButton<String>(
@@ -1086,7 +1086,7 @@ class _VoiceBar extends StatelessWidget {
                     ),
                     const SizedBox(height: 14),
                   ],
-                  const Divider(color: VyseColors.stroke),
+                  Divider(color: VyseColors.stroke),
                   for (final (label, hint, value, set) in [
                     (
                       'Noise suppression',
@@ -1107,7 +1107,7 @@ class _VoiceBar extends StatelessWidget {
                       value: value,
                       activeThumbColor: VyseColors.accent,
                       title: Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-                      subtitle: Text(hint, style: const TextStyle(fontSize: 12, color: VyseColors.textDim)),
+                      subtitle: Text(hint, style: TextStyle(fontSize: 12, color: VyseColors.textDim)),
                       onChanged: (v) async {
                         await set(v);
                         setState(() {});
@@ -1147,7 +1147,7 @@ class _RoundToggle extends StatelessWidget {
         padding: label == null ? null : const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
-          color: red ? const Color(0xFFFF4D4F).withValues(alpha: hovered ? .3 : .18) : Colors.white.withValues(alpha: hovered ? .14 : .08),
+          color: red ? const Color(0xFFFF4D4F).withValues(alpha: hovered ? .3 : .18) : VyseColors.ink.withValues(alpha: hovered ? .14 : .08),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1217,7 +1217,7 @@ class _Tile extends StatelessWidget {
       builder: (context, hovered, _) => AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: hovered ? .07 : .04),
+          color: VyseColors.ink.withValues(alpha: hovered ? .07 : .04),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: speaking ? const Color(0xFF3DDC97).withValues(alpha: .7) : VyseColors.stroke, width: speaking ? 1.5 : 1),
         ),
@@ -1238,7 +1238,7 @@ class _Tile extends StatelessWidget {
                         border: Border.all(color: speaking ? const Color(0xFF3DDC97) : Colors.transparent, width: 3),
                         boxShadow: [if (speaking) BoxShadow(color: const Color(0xFF3DDC97).withValues(alpha: .45), blurRadius: 18)],
                       ),
-                      child: PartyAvatar(url: m.avatarUrl, name: m.name, size: size, presence: m.presence, ring: const Color(0xFF12141E)),
+                      child: PartyAvatar(url: m.avatarUrl, name: m.name, size: size, presence: m.presence, ring: VyseColors.bg),
                     ),
                     SizedBox(height: phone ? 4 : 8),
                     Row(
@@ -1246,7 +1246,7 @@ class _Tile extends StatelessWidget {
                       children: [
                         if (m.owner) ...[const Icon(Icons.workspace_premium_rounded, size: 15, color: VyseColors.star), const SizedBox(width: 4)],
                         if (m.controls && !m.owner)
-                          const Tooltip(
+                          Tooltip(
                             message: 'Can play and pause for everyone',
                             child: Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.smart_display_rounded, size: 14, color: VyseColors.accent)),
                           ),
@@ -1265,7 +1265,7 @@ class _Tile extends StatelessWidget {
                       ],
                     ),
                     if (away && !phone)
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.only(top: 2),
                         child: Text('connecting…', style: TextStyle(fontSize: 11, color: VyseColors.textFaint)),
                       ),
@@ -1283,7 +1283,7 @@ class _Tile extends StatelessWidget {
                   builder: (context, hovered, _) => Container(
                     width: 30,
                     height: 30,
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: hovered ? .12 : .06)),
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: VyseColors.ink.withValues(alpha: hovered ? .12 : .06)),
                     child: Icon(Icons.more_horiz_rounded, size: 18, color: hovered ? VyseColors.text : VyseColors.textDim),
                   ),
                 ),
@@ -1302,7 +1302,7 @@ class _EmptySeat extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: Colors.white.withValues(alpha: .05)),
+      border: Border.all(color: VyseColors.ink.withValues(alpha: .05)),
     ),
     child: const Center(child: Icon(Icons.person_add_alt_outlined, size: 22, color: Color(0x22FFFFFF))),
   );
@@ -1398,7 +1398,7 @@ class _WatchTile extends StatelessWidget {
                 width: w,
                 height: h,
                 child: v == null
-                    ? const ColoredBox(
+                    ? ColoredBox(
                         color: Colors.black,
                         child: Center(
                           child: Text('Playing in your other tab', style: TextStyle(color: VyseColors.textDim)),
@@ -1439,7 +1439,7 @@ class _WatchTile extends StatelessWidget {
                   IconButton(
                     tooltip: 'Full screen (F)',
                     onPressed: v == null ? null : () => RoomPage.theater.value = true,
-                    icon: const Icon(Icons.fullscreen_rounded, color: VyseColors.textDim),
+                    icon: Icon(Icons.fullscreen_rounded, color: VyseColors.textDim),
                   ),
                   if (host) ...[
                     const SizedBox(width: 4),
@@ -1472,7 +1472,7 @@ Future<LogicalKeyboardKey?> _askKey(BuildContext context) => showDialog<LogicalK
         if (e is KeyDownEvent) Navigator.pop(ctx, e.logicalKey.isBackKey ? null : e.logicalKey);
         return KeyEventResult.handled;
       },
-      child: const Text('The key you hold to talk. Esc cancels.', style: TextStyle(color: VyseColors.textDim)),
+      child: Text('The key you hold to talk. Esc cancels.', style: TextStyle(color: VyseColors.textDim)),
     ),
   ),
 );

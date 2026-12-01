@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart';
 
+import '../../core/interface_scale.dart' show InterfaceScale;
 import '../../core/platform/tizen_tv.dart';
 import '../../core/nav_sections.dart';
 import '../../mpv/mpv.dart' show Upscaler;
@@ -1055,6 +1056,8 @@ List<PhoneSection> phoneSections({required List<SubtitleFontChoice> fonts}) {
     if (!lg) PhoneSection('player', 'Sound and picture', 'Set for this TV only.', [
       if (PlayerEngine.offered) _Engine(),
       if (m3) _Toggle(AppSettings.mpvHandOver, "Switch to mpv when Media3 can't play", 'mpv carries on from the same spot. Off: the video is said not to play'),
+      if (TizenTv.isTv)
+        _Toggle(AppSettings.tvConverter, 'Convert films for the TV', "Sound it can't play (DTS, TrueHD) becomes Dolby Digital. Off: files go to the TV as they are"),
       if (m3)
         _Choice<String>(AppSettings.videoDecoding, 'Video decoding', [for (final d in PlayerEngine.decodings) (d, PlayerEngine.decodingLabel(d))],
             sub: "Automatic: the TV's decoders, and the app's for what they can't play, up to 1080p. Software: every video in the app, slow at 4K"),
@@ -1104,7 +1107,11 @@ List<PhoneSection> phoneSections({required List<SubtitleFontChoice> fonts}) {
       _Action('subs.reset', 'Caption style', sub: 'Back to how VyseTV draws subtitles out of the box', button: 'Reset', confirm: 'Reset the caption style on the TV?', run: SubtitleStyle.resetCaption),
     ]),
     PhoneSection('appearance', 'Appearance', 'The light behind every page, how Home looks, and what the navbar shows.', [
-      _Choice<String>(AppSettings.themeId, 'Look', [for (final t in appThemes) (t.id, t.name)], colors: {for (final t in appThemes) t.id: t.color.toARGB32()}),
+      _Choice<String>(AppSettings.themeStyle, 'Style', const [('glow', 'VyseTV'), ('solid', 'Solid')],
+          sub: "VyseTV: deep navy, your theme in the accents and glowing behind the pages. Solid: the whole app in your theme's colours"),
+      _Choice<String>(AppSettings.themeId, 'Look', [for (final t in appThemes) (t.id, t.name)], colors: {for (final t in appThemes) t.id: t.swatch.toARGB32()}),
+      _Choice<int>(AppSettings.uiScale, 'Interface size', [for (final s in InterfaceScale.steps) (s, '$s%')],
+          sub: 'Everything bigger or smaller on the TV. Smaller fits more on the screen; bigger reads better from across the room'),
       _Group('Home'),
       _Choice<String>(AppSettings.homeCards, 'Cards', [for (final c in HomeCards.values) (c.name, c.label)],
           sub: 'Classic: each row in its own style. Posters or Backdrops: every card alike. Mixed: rows take turns'),

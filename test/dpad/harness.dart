@@ -494,8 +494,8 @@ abstract final class Bed {
     return null;
   }
 
-  /// The app's own font (Inter, as google_fonts would fetch it) and the icon font. Without
-  /// them text is boxes and far too wide.
+  /// The app's own fonts (Inter, as google_fonts would fetch it; Roboto, the TV look's, which a
+  /// TV has from its system) and the icon font. Without them text is boxes and far too wide.
   static Future<void> _fonts(Directory dir) async {
     final inter = File('test/dpad/fonts/Inter-Regular.ttf').readAsBytesSync();
     // where google_fonts looks before it goes to the network: <support dir>/<family>_<hash>.ttf
@@ -504,6 +504,19 @@ abstract final class Bed {
     await GoogleFonts.pendingFonts();
     final icons = FontLoader('MaterialIcons')..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
     await icons.load();
+    // (Roboto from the Flutter SDK's own copy, Apache 2.0: test/dpad/fonts/roboto_license.txt)
+    final roboto = FontLoader('Roboto');
+    for (final face in ['Roboto-Regular.ttf', 'Roboto-Medium.ttf']) {
+      roboto.addFont(Future.value(ByteData.sublistView(File('test/dpad/fonts/$face').readAsBytesSync())));
+    }
+    await roboto.load();
+    // Windows' Segoe UI, the app's font there, is not ours to ship: Roboto stands in for it, at
+    // close enough to the same widths
+    final segoe = FontLoader('Segoe UI');
+    for (final face in ['Roboto-Regular.ttf', 'Roboto-Medium.ttf']) {
+      segoe.addFont(Future.value(ByteData.sublistView(File('test/dpad/fonts/$face').readAsBytesSync())));
+    }
+    await segoe.load();
     // Known limit: a few labels replace the theme's text style outright and so name no font.
     // The real app draws them in the system font (Segoe UI on Windows); a test has no system
     // fonts and draws them as boxes. The engine offers no way to name a font for that case.
@@ -549,6 +562,31 @@ abstract final class Bed {
     await settle(t);
   }
 
+  /// Scrolls Home down until [target] is built (a row far down Home is not, at first: its rows
+  /// are built as the page comes near them), and lets the rows there load.
+  static Future<void> scrollHomeTo(WidgetTester t, Finder target) async {
+    final home = find.byWidgetPredicate((w) => w.runtimeType.toString() == 'HomePage');
+    final position = t.state<ScrollableState>(find.descendant(of: home, matching: find.byType(Scrollable)).first).position;
+    // (a `.first` finder throws, not answers empty, while there is nothing)
+    bool built() {
+      try {
+        return target.evaluate().isNotEmpty;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    for (var i = 0; i < 30 && !built() && position.pixels < position.maxScrollExtent; i++) {
+      position.jumpTo((position.pixels + position.viewportDimension / 2).clamp(0.0, position.maxScrollExtent));
+      await realIo(t, wait: const Duration(milliseconds: 150));
+      await settle(t, rounds: 2);
+    }
+    for (var i = 0; i < 6; i++) {
+      await realIo(t, wait: const Duration(milliseconds: 150));
+      await settle(t, rounds: 2);
+    }
+  }
+
   /// Switches to a navbar section the way a user does: by pressing it.
   /// Lets real input and output finish, then the frames after it. The bed's clock is fake but
   /// the network is not: Servers and its Jellyfin box look for servers on the local network
@@ -575,8 +613,24 @@ abstract final class Bed {
   static Future<void> openSection(WidgetTester t, String id) async {
     final Finder item;
     if (OnScreens.current.size.width < 640) {
-      item = find.descendant(of: find.byType(BottomBar), matching: find.text(navItem(id).label));
-      await t.scrollUntilVisible(item, 120, scrollable: find.descendant(of: find.byType(BottomBar), matching: find.byType(Scrollable)));
+      final inBar = find.descendant(of: find.byType(BottomBar), matching: find.text(navItem(id).label));
+      final more = find.descendant(of: find.byType(BottomBar), matching: find.text('More'));
+      if (more.evaluate().isEmpty) {
+        // the sliding bar: every section, slid along to it (from its start: the one on screen may
+        // be further along)
+        item = inBar;
+        final bar = find.descendant(of: find.byType(BottomBar), matching: find.byType(Scrollable));
+        t.state<ScrollableState>(bar).position.jumpTo(0);
+        await t.pump();
+        await t.scrollUntilVisible(item, 120, scrollable: bar);
+      } else if (inBar.evaluate().isEmpty) {
+        // with More: the bar holds the first sections, the rest are in a sheet
+        await t.tap(more);
+        await settle(t);
+        item = find.descendant(of: find.byType(BottomSheet), matching: find.text(navItem(id).label));
+      } else {
+        item = inBar;
+      }
     } else {
       item = find.descendant(of: find.byType(SideRail), matching: find.byKey(ValueKey(id)));
     }

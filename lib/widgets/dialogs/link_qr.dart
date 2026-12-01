@@ -31,7 +31,7 @@ Future<void> showLinkQr(BuildContext context, String link, {String title = 'Open
           ),
           if (host.isNotEmpty) ...[
             const SizedBox(height: 12),
-            Text(host, style: const TextStyle(color: VyseColors.textDim, fontSize: 13)),
+            Text(host, style: TextStyle(color: VyseColors.textDim, fontSize: 13)),
           ],
         ],
       ),

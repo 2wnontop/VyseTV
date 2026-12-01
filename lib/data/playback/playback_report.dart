@@ -218,8 +218,10 @@ class PlaybackReport {
   String get engineLine {
     // (a Media3 player that has given one video to mpv plays the ones after it on mpv too)
     if (_s('engine') == 'mpv-kept') return 'mpv, since Media3 gave an earlier video up';
-    if (onTv && _s('tvBasic').isNotEmpty) return "The TV's basic player (${_s('tvBasic')})";
-    if (onTv) return "The TV's own player";
+    // (a Samsung TV: a film file the TV converter in the app hands the TV's player as HLS)
+    final through = onTv && _str(_m('tv')['converter']) != null ? ', through the TV converter' : '';
+    if (onTv && _s('tvBasic').isNotEmpty) return "The TV's basic player (${_s('tvBasic')})$through";
+    if (onTv) return "The TV's own player$through";
     if (!onMedia3) return 'mpv';
     if (!handedOver) return 'Media3';
     return 'mpv, after Media3 ${_handOverWords(_m('handOver')['kind'] as String? ?? '')}';
@@ -254,6 +256,8 @@ class PlaybackReport {
       ])),
       (title: 'Player engine', facts: _facts([
         ('Engine', engineLine),
+        // (a Samsung TV: what the TV converter does to the film)
+        ('TV converter', _str(_m('tv')['converter']) ?? ''),
         // (FFmpeg's decoder in the app, Media3's software path: "ffmpeg<version>-<codec>")
         ('Video decoder', decoder == null ? '' : (decoder.startsWith('ffmpeg') ? '$decoder (in the app, software)' : decoder)),
       ])),
@@ -307,6 +311,7 @@ class PlaybackReport {
       ])),
       (title: 'Decision', facts: _facts([
         ('Engine', engineLine),
+        ('TV converter', _str(_m('tv')['converter']) ?? ''),
         ('Video decoder', _str(exo['videoDecoderName']) ?? _mpvDecoder(mpv) ?? ''),
         ('Source profile', profile == null ? '' : 'Dolby Vision $profile'),
         ('This video', path == null ? '' : _dvPath(path)),
@@ -821,10 +826,12 @@ class PlaybackReport {
     }
   }
 
-  /// The same of a Samsung TV, as far as an app is told: that it is one, and its Tizen.
+  /// The same of a Samsung TV, as far as an app is told: that it is one, its model as Tizen
+  /// names it, and its Tizen.
   static Map<String, Object?> _samsungDevice() {
     final version = Platform.environment['TIZEN_API_VERSION'];
-    return {'device': 'Samsung TV', if (version != null && version.isNotEmpty) 'tizen': version};
+    final model = TizenTv.modelName;
+    return {'device': ['Samsung TV', ?model].join(' '), if (version != null && version.isNotEmpty) 'tizen': version};
   }
 
   @visibleForTesting

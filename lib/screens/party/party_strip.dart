@@ -13,7 +13,7 @@ import '../../widgets/common.dart';
 import 'party_widgets.dart' show PartyAvatar, dismissKeyboard;
 
 const _green = Color(0xFF3DDC97);
-const _glass = Color(0xD10B0C13);
+Color get _glass => VyseColors.bg.withValues(alpha: 0.82);
 
 /// The room, inside the player: who's in the call and who's talking, the room's chat as it comes
 /// in, and a way to answer. Full screen shouldn't cut you off from the people you're watching with.
@@ -156,7 +156,7 @@ class _PartyStripState extends State<PartyStrip> {
               duration: const Duration(milliseconds: 140),
               width: size + 4,
               height: size + 4,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: _chatting ? VyseColors.accent.withValues(alpha: .24) : (hovered ? const Color(0xE62A2C38) : _glass)),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: _chatting ? VyseColors.accent.withValues(alpha: .24) : (hovered ? VyseColors.surfaceHi.withValues(alpha: 0.90) : _glass)),
               child: Icon(_chatting ? Icons.close_rounded : Icons.chat_bubble_outline_rounded, size: size * .52, color: _chatting ? VyseColors.accent : Colors.white),
             ),
           ),
@@ -185,7 +185,7 @@ class _PartyStripState extends State<PartyStrip> {
               onSubmitted: (_) => _send(),
               style: const TextStyle(fontSize: 13.5),
               cursorColor: VyseColors.accent,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 isDense: true,
                 counterText: '',
                 border: InputBorder.none,
@@ -269,14 +269,14 @@ class _MicLeakPromptState extends State<MicLeakPrompt> {
           padding: const EdgeInsets.only(top: 8),
           child: Container(
             padding: const EdgeInsets.fromLTRB(13, 11, 13, 11),
-            decoration: BoxDecoration(color: const Color(0xEB0B0C13), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0x1FFFFFFF))),
+            decoration: BoxDecoration(color: VyseColors.bg.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0x1FFFFFFF))),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Text('On speakers?', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 2),
-                const Text('What you\'re playing can reach your mic and everyone hears it. Headphones stop that, or use push-to-talk.', style: TextStyle(fontSize: 12, height: 1.35, color: VyseColors.textDim)),
+                Text('What you\'re playing can reach your mic and everyone hears it. Headphones stop that, or use push-to-talk.', style: TextStyle(fontSize: 12, height: 1.35, color: VyseColors.textDim)),
                 const SizedBox(height: 9),
                 Wrap(
                   spacing: 6,
@@ -306,7 +306,7 @@ class _Choice extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(10),
-        color: strong ? Colors.white : Colors.white.withValues(alpha: hovered ? .16 : .09),
+        color: strong ? Colors.white : VyseColors.ink.withValues(alpha: hovered ? .16 : .09),
       ),
       child: Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: strong ? Colors.black : Colors.white)),
     ),
@@ -344,7 +344,7 @@ class _Face extends StatelessWidget {
                 child: Container(
                   width: 15,
                   height: 15,
-                  decoration: const BoxDecoration(color: Color(0xFF14151D), shape: BoxShape.circle),
+                  decoration: BoxDecoration(color: VyseColors.bg, shape: BoxShape.circle),
                   child: const Icon(Icons.mic_off_rounded, size: 10, color: Color(0xFFFF8A8C)),
                 ),
               ),
@@ -422,7 +422,7 @@ class HoldToTalk extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
-            color: on ? const Color(0xE80E2A20) : const Color(0xD11A1C26), // dark enough to read over a bright picture
+            color: on ? const Color(0xE80E2A20) : VyseColors.surface.withValues(alpha: 0.82), // dark enough to read over a bright picture
             border: Border.all(color: on ? _green : Colors.transparent),
           ),
           child: Row(

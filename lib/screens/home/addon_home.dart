@@ -6,12 +6,14 @@ import 'package:flutter/scheduler.dart';
 import '../../core/layout.dart';
 import '../../core/nav.dart';
 import '../../core/theme.dart';
+import '../../core/tv_theme.dart' show tvLook;
 import '../../data/catalog/meta_addons.dart';
 import '../../data/catalog/tmdb.dart';
 import '../../data/sources/addons.dart';
 import '../../dpad/dpad_reveal.dart';
 import '../../widgets/common.dart';
 import '../../widgets/media_rows.dart';
+import '../../widgets/tv.dart' show TvCard;
 import '../profile/profile_page.dart';
 import 'home_look.dart' show CardShape;
 
@@ -75,7 +77,7 @@ class CatalogTitle extends StatelessWidget {
         ref.addon.name,
         maxLines: 1,
         softWrap: false,
-        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, letterSpacing: 0, color: VyseColors.textFaint),
+        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, letterSpacing: 0, color: VyseColors.textFaint),
       ),
     ],
   );
@@ -131,8 +133,12 @@ class _CatalogShelfState extends State<CatalogShelf> {
     // backdrops for a catalog of posters, when the look asks for them
     final wide = look.shape == CardShape.backdrop && _shape == 'poster' && look.landscapeWidth > 0;
     var (w, h) = wide ? (look.landscapeWidth, look.landscapeWidth * 9 / 16) : cardSize(_shape, widget.posterWidth);
-    final named = look.names && !wide;
+    // (a TV writes the title under every card itself: room for it, and no name of our own)
+    final tv = tvLook;
+    final named = look.names && !wide && !tv;
     if (named) h += CardName.height;
+    final textH = tv ? TvCard.textHeight(context, subtitle: wide) : 0.0;
+    h += textH;
     return Shelf<Object>(
       title: ref.title,
       titleWidget: CatalogTitle(ref: ref),
@@ -153,9 +159,9 @@ class _CatalogShelfState extends State<CatalogShelf> {
         final Media m when wide => LandscapeCard(media: m, logo: look.logos, standIns: look.standIns),
         final Media m => PosterCard(media: m, heroTag: 'home/${ref.key}/${m.key}', named: named),
         // (level with the pictures, above the names)
-        _ when named => Column(children: [
+        _ when named || textH > 0 => Column(children: [
           Expanded(child: _SeeAllCard(onTap: () => openCatalog(context, ref))),
-          const SizedBox(height: CardName.height),
+          SizedBox(height: named ? CardName.height : textH),
         ]),
         _ => _SeeAllCard(onTap: () => openCatalog(context, ref)),
       },
@@ -283,7 +289,7 @@ class NoMetadata extends StatelessWidget {
             width: 64,
             height: 64,
             decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: .05)),
-            child: const Icon(Icons.extension_outlined, size: 28, color: VyseColors.textDim),
+            child: Icon(Icons.extension_outlined, size: 28, color: VyseColors.textDim),
           ),
           const SizedBox(height: 16),
           const Text('Nothing to browse', textAlign: TextAlign.center, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
@@ -291,7 +297,7 @@ class NoMetadata extends StatelessWidget {
           Text(
             message,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: VyseColors.textDim, fontSize: 13),
+            style: TextStyle(color: VyseColors.textDim, fontSize: 13),
           ),
           const SizedBox(height: 18),
           Pressable(

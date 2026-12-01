@@ -428,7 +428,7 @@ class _LiveTvPlayerPageState extends State<LiveTvPlayerPage> with WidgetsBinding
               child: Stack(children: [
                 Positioned.fill(child: KeyedSubtree(key: _videoBox, child: VyseVideo(player: _player))),
                 if (_buffering && _error == null)
-                  const Center(child: SizedBox.square(dimension: 36, child: CircularProgressIndicator(strokeWidth: 2.6, color: VyseColors.accent))),
+                  Center(child: SizedBox.square(dimension: 36, child: CircularProgressIndicator(strokeWidth: 2.6, color: VyseColors.accent))),
                 if (_error != null) Center(child: _errorCard()),
                 // Top: back, title, LIVE.
                 _fade(
@@ -456,7 +456,7 @@ class _LiveTvPlayerPageState extends State<LiveTvPlayerPage> with WidgetsBinding
                                 maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
                             if (_item.subtitle != null)
                               Text(_item.subtitle!,
-                                  maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: VyseColors.textDim)),
+                                  maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: VyseDark.textDim)),
                           ]),
                         ),
                         if (_item.live) const _LiveBadge(),
@@ -617,11 +617,11 @@ class _LiveTvPlayerPageState extends State<LiveTvPlayerPage> with WidgetsBinding
         opacity: .8,
         padding: const EdgeInsets.all(22),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.signal_wifi_connected_no_internet_4_rounded, size: 32, color: VyseColors.accentHot),
+          const Icon(Icons.signal_wifi_connected_no_internet_4_rounded, size: 32, color: VyseColors.alert),
           const SizedBox(height: 10),
           const Text("This stream isn't playing", style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
-          const Text('The source may be offline or busy.', style: TextStyle(fontSize: 12.5, color: VyseColors.textDim)),
+          const Text('The source may be offline or busy.', style: TextStyle(fontSize: 12.5, color: VyseDark.textDim)),
           const SizedBox(height: 14),
           Row(mainAxisSize: MainAxisSize.min, children: [
             TextButton(onPressed: _open, child: const Text('Retry')),
@@ -662,7 +662,7 @@ class _LiveTvPlayerPageState extends State<LiveTvPlayerPage> with WidgetsBinding
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: current ? FontWeight.w700 : FontWeight.w500,
-                          color: current ? VyseColors.accent : VyseColors.text,
+                          color: current ? VyseColors.accent : VyseDark.text,
                         )),
                   ),
                 ]),
@@ -710,11 +710,11 @@ class _EpgStrip extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 8),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                const Text('NOW  ', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: VyseColors.accent, letterSpacing: .6)),
+                Text('NOW  ', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: VyseColors.accent, letterSpacing: .6)),
                 Expanded(
                   child: Text(cur.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
                 ),
-                Text('${hm(cur.start)} – ${hm(cur.stop)}', style: const TextStyle(fontSize: 12, color: VyseColors.textDim)),
+                Text('${hm(cur.start)} – ${hm(cur.stop)}', style: const TextStyle(fontSize: 12, color: VyseDark.textDim)),
               ]),
               const SizedBox(height: 6),
               ClipRRect(
@@ -729,7 +729,7 @@ class _EpgStrip extends StatelessWidget {
               if (next != null) ...[
                 const SizedBox(height: 6),
                 Text('Next  ${hm(next.start)}  ${next.title}',
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: VyseColors.textDim)),
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: VyseDark.textDim)),
               ],
             ]),
           );

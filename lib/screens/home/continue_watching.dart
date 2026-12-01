@@ -5,13 +5,15 @@ import 'package:flutter/material.dart';
 import '../../core/baked_gradient.dart';
 import '../../core/layout.dart';
 import '../../core/theme.dart';
+import '../../core/tv_theme.dart';
 import '../../data/catalog/tmdb.dart';
 import '../../data/playback/watch_progress.dart';
 import '../player/player_page.dart';
 import '../../dpad/dpad_reveal.dart';
 import '../../dpad/dpad_traversal.dart';
 import '../../widgets/common.dart';
-import '../../widgets/media_rows.dart' show CardName, ShelfHeader, coverWidth, decodeWidth;
+import '../../widgets/media_rows.dart' show CardName, ShelfHeader, coverWidth, decodeWidth, tvRowGap, tvRowRoom;
+import '../../widgets/tv.dart' show TvCard;
 import '../../widgets/watched_marks.dart';
 import 'up_next.dart';
 
@@ -94,10 +96,14 @@ class _ContinueWatchingRowState extends State<ContinueWatchingRow> {
       ..addAll(shown);
     if (entries.isEmpty) return const SizedBox.shrink();
     final phone = Layout.isPhone(context);
+    final tv = tvLook;
     final poster = widget.posterWidth;
-    final named = poster != null && widget.names;
-    final w = poster ?? (phone ? 256.0 : 336.0) * widget.scale;
-    final h = poster != null ? poster * 1.5 + (named ? CardName.height : 0) : w * 9 / 16;
+    // (a TV writes the title under every card: no name of its own under a poster)
+    final named = poster != null && widget.names && !tv;
+    final w = poster ?? (phone ? 256.0 : (tv ? 260.0 : 336.0)) * widget.scale;
+    // a TV: the TV look's card, the title and where you are written under the picture
+    final h = (poster != null ? poster * 1.5 + (named ? CardName.height : 0) : w * 9 / 16) + (tv ? TvCard.textHeight(context, subtitle: true) : 0);
+    final room = tv ? tvRowRoom(h) : 4.0;
     return DpadRevealBlock(
       child: Padding(
       padding: EdgeInsets.only(bottom: phone ? 22 : 30),
@@ -108,7 +114,7 @@ class _ContinueWatchingRowState extends State<ContinueWatchingRow> {
           onNext: phone || entries.length < 3 ? null : () => _page(1),
         ),
         SizedBox(
-          height: h + 8,
+          height: h + room * 2,
           child: ScrollConfiguration(
             behavior: ScrollConfiguration.of(context).copyWith(
               dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.mouse, PointerDeviceKind.trackpad, PointerDeviceKind.stylus},
@@ -117,9 +123,9 @@ class _ContinueWatchingRowState extends State<ContinueWatchingRow> {
               child: ListView.separated(
               controller: _scroll,
               scrollDirection: Axis.horizontal,
-              padding: EdgeInsets.fromLTRB(Layout.inset(context), 4, phone ? 16 : 40, 4),
+              padding: EdgeInsets.fromLTRB(Layout.inset(context), room, phone ? 16 : 40, room),
               itemCount: entries.length,
-              separatorBuilder: (_, _) => SizedBox(width: poster != null ? 10 : 12),
+              separatorBuilder: (_, _) => SizedBox(width: tv ? tvRowGap : (poster != null ? 10 : 12)),
               itemBuilder: (context, i) => SizedBox(
                 width: w,
                 child: FadeSlideIn(
@@ -224,7 +230,7 @@ class _ResumeCardState extends State<_ResumeCard> {
       // (on a phone, above the navbar)
       useRootNavigator: true,
       color: VyseColors.surfaceHi,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: VyseColors.stroke)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: VyseColors.stroke)),
       position: RelativeRect.fromLTRB(p.dx, p.dy, p.dx, p.dy),
       items: [
         item('watched', Icons.check_circle_outline_rounded, 'Mark as watched'),
@@ -261,6 +267,7 @@ class _ResumeCardState extends State<_ResumeCard> {
     final phone = widget.phone;
     final poster = widget.poster;
     // (part of what is pressed, outside the card's outline)
+    if (tvLook) return _tvCard(context, sub: sub, left: left, art: art, wideArt: wideArt, fraction: fraction);
     final below = widget.named ? CardName(title: e.media.title, detail: sub) : null;
     return GestureDetector(
       onLongPressStart: (d) => _menu(d.globalPosition),
@@ -287,7 +294,7 @@ class _ResumeCardState extends State<_ResumeCard> {
             ),
             foregroundDecoration: BoxDecoration(
               borderRadius: BorderRadius.circular(poster ? 7 : 12),
-              border: Border.all(color: hovered ? Colors.white.withValues(alpha: .9) : Colors.white.withValues(alpha: .06), width: hovered ? 1.5 : 1),
+              border: Border.all(color: hovered ? VyseColors.ink.withValues(alpha: .9) : VyseColors.ink.withValues(alpha: .06), width: hovered ? 1.5 : 1),
             ),
             child: Stack(fit: StackFit.expand, children: [
               // backdrop, drifting in a touch on hover
@@ -297,15 +304,15 @@ class _ResumeCardState extends State<_ResumeCard> {
                 curve: Curves.easeOutCubic,
                 // (decoded at the size it is drawn, not the file's: an addon's backdrop can be 1080p)
                 child: art == null
-                    ? const ColoredBox(color: VyseColors.surface)
+                    ? ColoredBox(color: VyseColors.surface)
                     : LayoutBuilder(
                         builder: (context, c) => CachedNetworkImage(
                           imageUrl: art,
                           fit: BoxFit.cover,
                           memCacheWidth: decodeWidth(context, coverWidth(c, wideArt ? 16 / 9 : 0)),
                           fadeInDuration: const Duration(milliseconds: 300),
-                          placeholder: (_, _) => const ColoredBox(color: VyseColors.surface),
-                          errorWidget: (_, _, _) => const ColoredBox(color: VyseColors.surface),
+                          placeholder: (_, _) => ColoredBox(color: VyseColors.surface),
+                          errorWidget: (_, _, _) => ColoredBox(color: VyseColors.surface),
                         ),
                       ),
               ),
@@ -333,7 +340,7 @@ class _ResumeCardState extends State<_ResumeCard> {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 11.5, height: 1.2, fontWeight: FontWeight.w600, color: Color(0xFFD5D7E2)),
                       ),
-                    Text(left, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, height: 1.25, fontWeight: FontWeight.w700, color: VyseColors.accent)),
+                    Text(left, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, height: 1.25, fontWeight: FontWeight.w700, color: VyseColors.accent)),
                   ]),
                 )
               else
@@ -379,9 +386,9 @@ class _ResumeCardState extends State<_ResumeCard> {
                       width: 3,
                       height: 3,
                       margin: const EdgeInsets.symmetric(horizontal: 7),
-                      decoration: const BoxDecoration(color: VyseColors.textFaint, shape: BoxShape.circle),
+                      decoration: BoxDecoration(color: VyseColors.textFaint, shape: BoxShape.circle),
                     ),
-                    Text(left, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: VyseColors.accent)),
+                    Text(left, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: VyseColors.accent)),
                   ]),
                 ]),
               ),
@@ -428,7 +435,7 @@ class _ResumeCardState extends State<_ResumeCard> {
                 right: 0,
                 bottom: 0,
                 child: Stack(children: [
-                  Container(height: 3, color: Colors.white.withValues(alpha: .16)),
+                  Container(height: 3, color: VyseColors.ink.withValues(alpha: .16)),
                   if (fraction > 0)
                   FractionallySizedBox(
                     widthFactor: fraction,
@@ -479,6 +486,44 @@ class _HoverButton extends StatelessWidget {
   );
 }
 
+extension on _ResumeCardState {
+  /// A TV: the TV look's card. The picture with how far in you are along its foot; the title, and
+  /// the episode and the time left (or Up next), under it. Holding OK opens the card's menu.
+  Widget _tvCard(BuildContext context, {required String sub, required String left, required String? art, required double fraction, bool wideArt = false}) {
+    final scheme = Theme.of(context).colorScheme;
+    return TvCard(
+      title: widget.entry.media.title,
+      subtitle: '$sub  ·  $left',
+      onTap: _play,
+      onLongPress: _menu,
+      image: Stack(fit: StackFit.expand, children: [
+        if (art != null)
+          // (decoded at the size it is drawn)
+          LayoutBuilder(
+            builder: (context, c) => CachedNetworkImage(
+              imageUrl: art,
+              fit: BoxFit.cover,
+              memCacheWidth: decodeWidth(context, coverWidth(c, wideArt ? 16 / 9 : 0)),
+              fadeInDuration: const Duration(milliseconds: 300),
+            ),
+          ),
+        if (fraction > 0)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(
+              height: 4,
+              color: Colors.black.withValues(alpha: .5),
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(widthFactor: fraction.clamp(0.0, 1.0), child: ColoredBox(color: scheme.primary, child: const SizedBox.expand())),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
 class _Ring extends StatelessWidget {
   const _Ring({required this.fraction, required this.size});
   final double fraction;
@@ -502,7 +547,7 @@ class _Ring extends StatelessWidget {
           strokeWidth: size > 50 ? 3 : 2.5,
           strokeCap: StrokeCap.round,
           color: VyseColors.accent,
-          backgroundColor: Colors.white.withValues(alpha: .18),
+          backgroundColor: VyseColors.ink.withValues(alpha: .18),
         ),
       ),
       Icon(Icons.play_arrow_rounded, size: size * .5, color: Colors.white),

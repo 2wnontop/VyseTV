@@ -483,10 +483,10 @@ class PlayerNative extends PlayerBase {
   }
 
   /// VyseTV: a playlist served by the app's HLS relay on this device
-  /// (`http://127.0.0.1:<port>/hls/…`, lib/data/playback/stream_proxy.dart).
+  /// (`http://127.0.0.1:<port>/<key>/hls/…`, lib/data/playback/stream_proxy.dart).
   static bool _relayHls(String uri) {
     final u = Uri.tryParse(uri);
-    return u != null && u.scheme == 'http' && u.host == '127.0.0.1' && u.path.startsWith('/hls/');
+    return u != null && u.scheme == 'http' && u.host == '127.0.0.1' && u.path.contains('/hls/');
   }
 
   /// Prepares the core for [media] and dispatches its `loadfile`, resolving

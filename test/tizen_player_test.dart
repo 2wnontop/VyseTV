@@ -4,6 +4,7 @@
 //
 // What this proves is the logic on this side of Samsung's plugin. It says nothing about a TV.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:clock/clock.dart';
@@ -14,6 +15,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player_avplay/video_player.dart' show AudioTrack, TextTrack, Track, TrackType, VideoTrack;
 import 'package:video_player_avplay/video_player_platform_interface.dart';
 import 'package:vyse_tv/core/platform/tizen_tv.dart';
+import 'package:vyse_tv/core/platform/tv_converter.dart';
+import 'package:vyse_tv/data/app_settings.dart';
+import 'package:vyse_tv/mpv/support/header_relay.dart';
 import 'package:vyse_tv/data/playback/playback_failure.dart';
 import 'package:vyse_tv/mpv/models.dart' as m;
 import 'package:vyse_tv/mpv/player/platform/player_tizen.dart';
@@ -139,6 +143,77 @@ class _Tv extends VideoPlayerPlatform {
   Future<void> restore(int playerId, {DataSource? dataSource, int resumeTime = -1}) async => calls.add('restore $playerId');
 }
 
+/// The TV converter (core/platform/tv_converter.dart), as far as the player uses it: what it
+/// was asked, and its answers.
+class _Converter extends TvConverter {
+  final calls = <String>[];
+  final plans = <Map<String, Object?>>[];
+  final closed = <String>[];
+  final asked = <(int, int)>[]; // (track, from ms)
+  Map<String, Object?> answer = _filmProbe;
+  Object? probeFails;
+  Object? openFails;
+  String? trouble;
+  int _next = 0;
+  final lines = <int, List<Map<String, Object?>>>{};
+
+  @override
+  Future<Map<String, Object?>> probe(String url, {String name = '', Duration timeout = const Duration(seconds: 30)}) async {
+    calls.add('probe $url $name ${timeout.inSeconds}');
+    if (probeFails != null) throw probeFails!;
+    return answer;
+  }
+
+  @override
+  Future<ConvertedFilm> open(String url, Map<String, Object?> plan) async {
+    calls.add('open $url');
+    plans.add(plan);
+    if (openFails != null) throw openFails!;
+    final id = 'f${++_next}';
+    return ConvertedFilm(id: id, master: 'http://127.0.0.1:5555/k/$id/master.m3u8', media: 'http://127.0.0.1:5555/k/$id/index.m3u8', segments: 2700, duration: 5400, indexed: true);
+  }
+
+  @override
+  Future<void> close(String id) async => closed.add(id);
+
+  @override
+  Future<Map<String, Object?>> status(String id) async => {'ok': true, 'error': trouble};
+
+  @override
+  Future<Map<String, Object?>> subtitles(String id, int stream, {required int sinceMs, int max = 60}) async {
+    asked.add((stream, sinceMs));
+    final all = lines[stream] ?? const [];
+    return {
+      'ok': true,
+      'lines': [
+        for (final l in all)
+          if ((l['end'] as num) * 1000 >= sinceMs) l,
+      ].take(max).toList(),
+    };
+  }
+
+  @override
+  Future<List<String>> log() async => const ['index: 812 keyframes (usable)'];
+}
+
+/// A torrent's 4K film as the converter's probe describes it: Dolby Vision 7, TrueHD 7.1 and
+/// Dolby Digital, a SubRip track and two Blu-ray picture tracks.
+const _filmProbe = <String, Object?>{
+  'ok': true,
+  'format': 'matroska,webm',
+  'duration': 5400.0,
+  'streams': [
+    {'index': 0, 'type': 'video', 'codec': 'hevc', 'width': 3840, 'height': 2160, 'default': true, 'dovi': {'profile': 7}, 'color_transfer': 'smpte2084'},
+    {'index': 1, 'type': 'audio', 'codec': 'truehd', 'channels': 8, 'lang': 'eng', 'default': true},
+    {'index': 2, 'type': 'audio', 'codec': 'ac3', 'channels': 6, 'lang': 'fre'},
+    {'index': 3, 'type': 'subtitle', 'codec': 'subrip', 'text': true, 'lang': 'eng'},
+    {'index': 4, 'type': 'subtitle', 'codec': 'hdmv_pgs_subtitle', 'bitmap': true, 'lang': 'eng'},
+    {'index': 5, 'type': 'subtitle', 'codec': 'hdmv_pgs_subtitle', 'bitmap': true, 'lang': 'fre'},
+  ],
+};
+
+const _torrent = 'http://127.0.0.1:8090/stream/Film.2160p.mkv?link=abc&index=1&play';
+
 VideoEvent _loaded({Duration length = const Duration(minutes: 90)}) =>
     VideoEvent(eventType: VideoEventType.initialized, duration: DurationRange(Duration.zero, length), size: const Size(3840, 2160));
 
@@ -163,6 +238,7 @@ void main() {
   tearDown(() {
     PlayerTizen.debugTv = null;
     TizenTv.debugIs = null;
+    TvConverter.debugInstance = null;
   });
 
   final made = <Player>[];
@@ -816,6 +892,220 @@ void main() {
       expect(PlayerTizen.dataSource('/opt/usr/home/film.mkv', basic: true).playerOptions, isNull);
       expect(PlayerTizen.dataSource('https://cdn.example/film.mkv', basic: true).playerOptions, {'vyseBasicPlayer': true});
       expect(PlayerTizen.dataSource('https://cdn.example/film.mkv').playerOptions, isNull);
+    });
+  });
+
+  group('the TV converter', () {
+    late _Converter conv;
+    setUp(() => TvConverter.debugInstance = conv = _Converter());
+
+    Future<void> settle(WidgetTester t, [int n = 8]) async {
+      for (var i = 0; i < n; i++) {
+        await t.pump();
+      }
+    }
+
+    tvTest("a torrent's film reaches the TV as HLS from the converter, its sound made Dolby Digital", (t) async {
+      final player = await opened(t, uri: _torrent, start: const Duration(minutes: 3));
+      expect(conv.calls, ['probe $_torrent Film.2160p.mkv 90', 'open $_torrent']);
+      expect(conv.plans.single, {
+        'video': 0,
+        'audio': 1,
+        'audio_mode': 'ac3',
+        'audio_channels': 6,
+        'strip_dovi': true,
+        'subtitles': [3, 4], // every track of lines, and the pictures in your language
+        'segment': 2.0,
+        'timeout_ms': 90000,
+        'name': 'Film.2160p.mkv',
+      });
+      final given = tv.sources.single;
+      expect(given.uri, 'http://127.0.0.1:5555/k/f1/index.m3u8');
+      expect(given.formatHint, VideoFormat.hls);
+      expect(given.playerOptions, {
+        'vyseBufferConfig': {'buffering_timeout_in_sec_for_play': 90},
+      });
+      expect(player.converting, isTrue);
+      // (the source answered: its length is known before the TV has it)
+      expect(player.state.duration, const Duration(minutes: 90));
+      await say(t, _loaded());
+      expect(tv.calls, containsAllInOrder(['seek 0 180000', 'play 0']), reason: 'where it was asked to start');
+      // the film's own tracks, not the one sound the TV was given
+      expect(player.state.tracks.audio.map((a) => '${a.id} ${a.language} ${a.codec}'), ['1 eng truehd', '2 fre ac3']);
+      expect(player.state.track.audio?.id, '1');
+      expect(player.state.tracks.subtitle.map((s) => s.id), ['conv:3', 'conv:4', 'conv:5']);
+      final stats = await player.getStats();
+      expect(stats['converter'], allOf(contains('TrueHD 7.1 becomes Dolby Digital 5.1'), contains('Dolby Vision')));
+    });
+
+    tvTest("a stream isn't converted, and Settings can turn the converter off", (t) async {
+      await opened(t, uri: 'https://h/live/index.m3u8');
+      expect(conv.calls, isEmpty);
+      AppSettings.tvConverter.value = false;
+      addTearDown(() => AppSettings.tvConverter.value = true);
+      await opened(t, uri: _torrent);
+      expect(conv.calls, isEmpty);
+      expect(tv.sources.last.uri, _torrent);
+    });
+
+    tvTest('a film on the web is read through the relay, with its headers', (t) async {
+      final player = keep(PlayerTizen());
+      await t.runAsync(() => player.open(const m.Media('https://cdn.example/a/Film.mkv', headers: {'Referer': 'https://site/'})));
+      await settle(t);
+      final probe = conv.calls.first.split(' ');
+      expect(probe[1], startsWith('http://127.0.0.1:'));
+      expect(probe[1], endsWith('/a/Film.mkv'));
+      expect(probe.sublist(2), ['Film.mkv', '30']);
+      expect(conv.plans.single['timeout_ms'], 30000);
+      expect(tv.sources.single.uri, 'http://127.0.0.1:5555/k/f1/index.m3u8');
+      await t.runAsync(HeaderRelay.instance.debugReset);
+    });
+
+    tvTest("a file the converter can't read plays as it is, and says why", (t) async {
+      conv.probeFails = TvConverterError('nothing came for 90 s');
+      final player = keep(PlayerTizen());
+      final logs = <m.PlayerLog>[];
+      player.streams.log.listen(logs.add);
+      await player.open(const m.Media(_torrent));
+      await settle(t);
+      expect(tv.sources.single.uri, _torrent);
+      expect(player.converting, isFalse);
+      expect(logs.where((l) => l.prefix == 'tv-conv').single.text, "The TV converter couldn't read the file (nothing came for 90 s): played as it is");
+    });
+
+    tvTest("AV1 pictures don't go through the converter", (t) async {
+      conv.answer = {
+        'ok': true,
+        'format': 'matroska,webm',
+        'duration': 100.0,
+        'streams': [
+          {'index': 0, 'type': 'video', 'codec': 'av1', 'width': 1920, 'height': 1080},
+          {'index': 1, 'type': 'audio', 'codec': 'opus', 'channels': 2},
+        ],
+      };
+      await opened(t, uri: _torrent);
+      expect(conv.plans, isEmpty);
+      expect(tv.sources.single.uri, _torrent);
+    });
+
+    tvTest('a converted film neither of the TV players starts opens again as it is', (t) async {
+      final player = await opened(t, uri: _torrent);
+      final logs = <m.PlayerLog>[];
+      player.streams.log.listen(logs.add);
+      tv.events[0]!.addError(PlatformException(code: 'PrepareFailed', message: "The TV's player could not prepare the video."));
+      await settle(t);
+      // the basic player, with the same converted film (not made again)
+      expect(tv.sources[1].uri, 'http://127.0.0.1:5555/k/f1/index.m3u8');
+      expect(tv.sources[1].playerOptions?['vyseBasicPlayer'], isTrue);
+      expect(conv.plans, hasLength(1));
+      tv.events[1]!.addError(PlatformException(code: 'PrepareFailed', message: "The TV's player could not prepare the video."));
+      await settle(t);
+      expect(conv.closed, ['f1']);
+      expect(tv.sources[2].uri, _torrent, reason: 'as it is, on the streaming player first');
+      expect(tv.sources[2].playerOptions?['vyseBasicPlayer'], isNull);
+      expect(player.converting, isFalse);
+      expect(logs.where((l) => l.prefix == 'tv-conv').single.text, endsWith('· played as it is'));
+      await say(t, _loaded(), id: 2);
+      expect(tv.calls, contains('play 2'));
+    });
+
+    tvTest("another sound: the converter makes the film again, and the TV opens it where it was", (t) async {
+      final player = await opened(t, uri: _torrent);
+      await say(t, _loaded());
+      await say(t, _playing(true));
+      await player.pause();
+      tv.moveTo(600000);
+      await t.pump(const Duration(milliseconds: 600));
+      await settle(t, 4);
+      await player.selectAudioTrack(player.state.tracks.audio[1]);
+      await settle(t);
+      expect(conv.plans.last['audio'], 2);
+      expect(conv.plans.last['audio_mode'], 'copy');
+      expect(conv.closed, ['f1']);
+      expect(tv.sources.last.uri, 'http://127.0.0.1:5555/k/f2/index.m3u8');
+      await say(t, _loaded(), id: 1);
+      expect(tv.calls, contains('seek 1 600000'));
+      expect(player.state.track.audio?.id, '2');
+    });
+
+    tvTest('subtitle lines come from the converter while its track is on', (t) async {
+      conv.lines[3] = [
+        {'start': 61.0, 'end': 63.5, 'text': '<i>Hello</i> there'},
+        {'start': 64.0, 'end': 66.0, 'text': 'Second'},
+      ];
+      final player = await opened(t, uri: _torrent, start: const Duration(seconds: 60));
+      await say(t, _loaded());
+      tv.position = 60000;
+      await say(t, _playing(true));
+      await player.selectSubtitleTrack(player.state.tracks.subtitle.first);
+      await settle(t);
+      expect(player.state.track.subtitle?.id, 'conv:3');
+      expect(conv.asked.first, (3, 57000), reason: 'from just before where the film is');
+      await t.pump(const Duration(milliseconds: 1100));
+      await settle(t, 4);
+      expect(player.currentSubText, 'Hello there');
+      await t.pump(const Duration(milliseconds: 3000));
+      await settle(t, 4);
+      expect(player.currentSubText, 'Second');
+      await t.pump(const Duration(milliseconds: 2100));
+      await settle(t, 4);
+      expect(player.currentSubText, '');
+      // off: no more asking
+      await player.selectSubtitleTrack(m.SubtitleTrack.off);
+      final n = conv.asked.length;
+      await t.pump(const Duration(seconds: 3));
+      expect(conv.asked, hasLength(n));
+    });
+
+    tvTest("a Blu-ray picture track: its pictures, sized for the film; one it isn't reading makes the film again", (t) async {
+      final png = base64Encode(List.filled(40, 9));
+      conv.lines[4] = [
+        {'start': 10.0, 'end': 12.0, 'png': png, 'x': 860, 'y': 980, 'w': 200, 'h': 40, 'frame_w': 1920, 'frame_h': 1080},
+      ];
+      final player = await opened(t, uri: _torrent, start: const Duration(seconds: 9));
+      await say(t, _loaded());
+      tv.position = 9000;
+      await say(t, _playing(true));
+      await player.selectSubtitleTrack(player.state.tracks.subtitle[1]);
+      await settle(t);
+      await t.pump(const Duration(milliseconds: 1100));
+      await settle(t, 4);
+      // (a 1080p subtitle on a 4K picture: twice as big in the picture's pixels)
+      expect(player.currentSubPicture?.width, 400);
+      expect(player.currentSubPicture?.height, 80);
+      expect(player.currentSubText, '');
+      await t.pump(const Duration(milliseconds: 2000));
+      await settle(t, 4);
+      expect(player.currentSubPicture, isNull);
+      // the French pictures are not read: the film is made again with them, where it is
+      await player.selectSubtitleTrack(player.state.tracks.subtitle[2]);
+      await settle(t);
+      expect(conv.plans.last['subtitles'], [3, 4, 5]);
+      expect(conv.plans.last['audio'], 1, reason: 'the same sound');
+      expect(tv.sources.last.uri, 'http://127.0.0.1:5555/k/f2/index.m3u8');
+      expect(player.state.track.subtitle?.id, 'conv:5');
+    });
+
+    tvTest('closing the player ends the converted film', (t) async {
+      final player = await opened(t, uri: _torrent);
+      await say(t, _loaded());
+      await t.runAsync(player.dispose);
+      expect(conv.closed, ['f1']);
+    });
+
+    tvTest('a new film ends the one before in the converter', (t) async {
+      final player = await opened(t, uri: _torrent);
+      await player.open(const m.Media('http://127.0.0.1:8090/stream/Other.mkv?link=x&index=0&play'));
+      await settle(t);
+      expect(conv.closed, ['f1']);
+      expect(tv.sources.last.uri, 'http://127.0.0.1:5555/k/f2/index.m3u8');
+    });
+
+    tvTest("the converter's trouble goes on the Stream info card", (t) async {
+      final player = await opened(t, uri: _torrent);
+      await say(t, _loaded());
+      conv.trouble = 'piece 41: nothing came for 90 s';
+      expect((await player.getStats())['converter'], endsWith('Last trouble: piece 41: nothing came for 90 s'));
     });
   });
 }

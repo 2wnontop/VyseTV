@@ -58,11 +58,12 @@ class VolumeSlider extends StatelessWidget {
 /// The slider's track, with the boost: a mark across it at 100% ([mark], how far along the track
 /// 100% sits), and the active part past it in the accent.
 class VolumeTrackShape extends RoundedRectSliderTrackShape {
-  const VolumeTrackShape({this.mark, this.boost = VyseColors.accent});
+  const VolumeTrackShape({this.mark, this.boost});
 
   /// Where 100% sits along the track (0 to 1); null with nothing above 100 to mark.
   final double? mark;
-  final Color boost;
+  /// The boost's colour: the accent unless given.
+  final Color? boost;
 
   @override
   void paint(
@@ -105,7 +106,7 @@ class VolumeTrackShape extends RoundedRectSliderTrackShape {
       final bottom = track.bottom + additionalActiveTrackHeight / 2;
       canvas.drawRRect(
         RRect.fromLTRBR(math.min(x, thumbCenter.dx), top, math.max(x, thumbCenter.dx), bottom, Radius.circular((bottom - top) / 2)),
-        Paint()..color = boost,
+        Paint()..color = boost ?? VyseColors.accent,
       );
     }
     // 100%: a short upright line through the track (under the thumb when it rests there)

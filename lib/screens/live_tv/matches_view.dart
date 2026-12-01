@@ -162,7 +162,7 @@ class _MatchesViewState extends State<MatchesView> {
             for (final e in byLeague.entries) shelf(e.key.name, e.value, e.key.path),
             Padding(
               padding: EdgeInsets.fromLTRB(inset, 4, right, 0),
-              child: const Text('Fixtures and US listings from ESPN. International channels added by VyseTV.',
+              child: Text('Fixtures and US listings from ESPN. International channels added by VyseTV.',
                   style: TextStyle(fontSize: 11, color: VyseColors.textFaint)),
             ),
           ],
@@ -223,7 +223,7 @@ class _MatchPageState extends State<MatchPage> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Row(children: [
                       if (m.leagueLogo != null) ...[TeamBadge(url: m.leagueLogo, size: 20), const SizedBox(width: 8)],
-                      Text(m.league.name, style: const TextStyle(fontSize: 13, color: VyseColors.textDim, fontWeight: FontWeight.w600)),
+                      Text(m.league.name, style: TextStyle(fontSize: 13, color: VyseColors.textDim, fontWeight: FontWeight.w600)),
                       const SizedBox(width: 10),
                       if (m.state == MatchState.live) LivePill(m.status),
                     ]),
@@ -245,7 +245,7 @@ class _MatchPageState extends State<MatchPage> {
                             ),
                             const SizedBox(height: 4),
                             Text(m.state == MatchState.upcoming ? 'Kick-off' : m.status,
-                                style: const TextStyle(fontSize: 12, color: VyseColors.textFaint)),
+                                style: TextStyle(fontSize: 12, color: VyseColors.textFaint)),
                           ]),
                           Expanded(child: _BigSide(team: m.away!)),
                         ]),
@@ -253,7 +253,7 @@ class _MatchPageState extends State<MatchPage> {
                     else
                       Text(m.name, style: TextStyle(fontSize: phone ? 26 : 38, fontWeight: FontWeight.w800, letterSpacing: -1.1, height: 1.05)),
                     const SizedBox(height: 18),
-                    Text([when, ?m.venue].join('  ·  '), style: const TextStyle(fontSize: 13, color: Color(0xFFC3C7D4))),
+                    Text([when, ?m.venue].join('  ·  '), style: TextStyle(fontSize: 13, color: VyseColors.textSoft)),
                   ]),
                 ),
               ),
@@ -308,7 +308,7 @@ class _MatchPageState extends State<MatchPage> {
             ),
             SliverPadding(
               padding: EdgeInsets.fromLTRB(inset, 16, right, 0),
-              sliver: const SliverToBoxAdapter(
+              sliver: SliverToBoxAdapter(
                 child: Text('Pick a channel and VyseTV searches your portals, then reads their TV guides to find the exact feed (beIN Sports 2, AR…).',
                     style: TextStyle(fontSize: 12, color: VyseColors.textFaint)),
               ),

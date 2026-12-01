@@ -20,7 +20,7 @@ const captionBoxLevels = [0, 50, 75, 100];
 
 /// The colours offered for the box behind captions, and for their outline (Settings > Subtitles,
 /// and the phone page's copy of it).
-const captionBoxColors = [0xFF000000, 0xFF14161F, 0xFF1A2440, 0xFF3A3A3A, 0xFF3D1A1A];
+const captionBoxColors = [0xFF000000, 0xFF181818, 0xFF1A2440, 0xFF3A3A3A, 0xFF3D1A1A];
 const captionOutlineColors = [0xFF000000, 0xFF1A2440, 0xFF3D1A1A, 0xFF5B4600, 0xFFFFFFFF];
 
 /// The languages Settings > Subtitles offers as the default.

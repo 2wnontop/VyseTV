@@ -6,17 +6,25 @@ import 'package:flutter/material.dart';
 
 import '../core/baked_gradient.dart';
 import '../core/layout.dart';
+import '../core/lean.dart';
 import '../core/nav.dart';
 import '../core/platform/platform_detector.dart' show PlatformDetector;
 import '../core/theme.dart';
+import '../core/tv_theme.dart';
 import '../data/catalog/discover.dart';
 import '../data/catalog/tmdb.dart';
 import '../dpad/dpad_reveal.dart';
 import '../dpad/dpad_traversal.dart';
 import 'common.dart';
 import 'section_chrome.dart' show NetImage;
+import 'tv.dart';
 
 const _cardRadius = 7.0;
+
+/// TV M3's room around a card in a row: 20 dp between cards, and above and below the row as much
+/// as a card grows under focus (5 % of its height each way), so the row's clip never cuts it.
+const tvRowGap = 20.0;
+double tvRowRoom(double cardHeight) => (cardHeight * .05).ceilToDouble() + 2;
 
 /// Titled horizontal shelf: small header, arrow paging on desktop, skeletons, staggered entrance.
 /// A shelf that loads nothing isn't shown at all, heading and all.
@@ -83,19 +91,21 @@ class _ShelfState<T> extends State<Shelf<T>> {
   Widget _row(BuildContext context, AsyncSnapshot<List<T>> snap) {
     final inset = Layout.inset(context);
     final phone = Layout.isPhone(context);
+    final tv = tvLook;
+    final room = tv ? tvRowRoom(widget.itemHeight) : 4.0;
 
     // D-pad: the row and its heading come into view together, and the row is a rail (focus
     // moves along it, and comes back to where it was).
     return DpadRevealBlock(
       child: Padding(
-      padding: EdgeInsets.only(bottom: phone ? 22 : 30),
+      padding: EdgeInsets.only(bottom: phone ? 22 : (tv ? 18 : 30)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ShelfHeader(title: widget.title, titleWidget: widget.titleWidget, onPrev: phone ? null : () => _page(-1), onNext: phone ? null : () => _page(1)),
           SizedBox(
-            // vertical room so the hover outline isn't clipped
-            height: widget.itemHeight + 8,
+            // vertical room so the hover outline (on a TV: the focused card, grown) isn't clipped
+            height: widget.itemHeight + room * 2,
             child: Builder(
               builder: (context) {
                 if (snap.hasError) {
@@ -115,9 +125,9 @@ class _ShelfState<T> extends State<Shelf<T>> {
                     child: ListView.separated(
                     controller: _scroll,
                     scrollDirection: Axis.horizontal,
-                    padding: EdgeInsets.fromLTRB(inset, 4, phone ? 16 : 40, 4),
+                    padding: EdgeInsets.fromLTRB(inset, room, phone ? 16 : 40, room),
                     itemCount: count,
-                    separatorBuilder: (_, _) => SizedBox(width: widget.spacing),
+                    separatorBuilder: (_, _) => SizedBox(width: tv ? tvRowGap : widget.spacing),
                     itemBuilder: (context, i) => SizedBox(
                       width: widget.itemWidth,
                       child: data == null
@@ -153,6 +163,15 @@ class ShelfHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final phone = Layout.isPhone(context);
+    if (tvLook) {
+      return Padding(
+        padding: EdgeInsets.only(left: Layout.inset(context), right: 40, bottom: 2),
+        child: DefaultTextStyle.merge(
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+          child: titleWidget ?? Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+      );
+    }
     return Padding(
       padding: EdgeInsets.only(left: Layout.inset(context), right: phone ? 16 : 40, bottom: 8),
       child: Row(
@@ -194,9 +213,9 @@ class _Chevron extends StatelessWidget {
       height: 26,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(6),
-        color: hovered ? Colors.white.withValues(alpha: .1) : Colors.transparent,
+        color: hovered ? VyseColors.ink.withValues(alpha: .1) : Colors.transparent,
       ),
-      child: Icon(icon, size: 18, color: hovered ? VyseColors.text : const Color(0xFF8B90A3)),
+      child: Icon(icon, size: 18, color: hovered ? VyseColors.text : Color.lerp(VyseColors.textDim, VyseColors.textFaint, .5)),
     ),
   );
 }
@@ -210,9 +229,9 @@ class _RowError extends StatelessWidget {
     padding: EdgeInsets.only(left: Layout.inset(context)),
     child: Row(
       children: [
-        const Icon(Icons.wifi_off_rounded, size: 18, color: VyseColors.textFaint),
+        Icon(Icons.wifi_off_rounded, size: 18, color: VyseColors.textFaint),
         const SizedBox(width: 10),
-        const Text("Couldn't load this row.", style: TextStyle(color: VyseColors.textDim, fontSize: 13)),
+        Text("Couldn't load this row.", style: TextStyle(color: VyseColors.textDim, fontSize: 13)),
         const SizedBox(width: 8),
         TextButton(onPressed: onRetry, child: const Text('Retry')),
       ],
@@ -237,7 +256,35 @@ class OutlineCard extends StatelessWidget {
   final Widget? below;
 
   @override
-  Widget build(BuildContext context) => Pressable(
+  Widget build(BuildContext context) => tvLook
+      ? Semantics(
+          label: label,
+          child: Pressable(
+            onTap: onTap ?? () => comingSoon(context, label),
+            onLongPress: onLongPress,
+            focusScale: TvTheme.maybeOf(context)?.cardScale ?? 1.1,
+            focusGlow: false,
+            // lit (a pointer on it, or focus on a button inside it): a white outline, as in the
+            // desktop look; with focus on the card itself TV M3's border covers it
+            // (the ring goes round the card, not the name under it)
+            focusInset: below == null ? EdgeInsets.zero : const EdgeInsets.only(bottom: CardName.height),
+            builder: (context, lit, _) {
+              final card = AnimatedContainer(
+                duration: TvTheme.colourChange,
+                foregroundDecoration: BoxDecoration(
+                  borderRadius: TvCard.radius,
+                  border: Border.all(color: lit ? Colors.white : Colors.transparent, width: 2),
+                ),
+                child: ClipRRect(
+                  borderRadius: TvCard.radius,
+                  child: ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHigh, child: builder(lit)),
+                ),
+              );
+              return below == null ? card : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Expanded(child: card), below!]);
+            },
+          ),
+        )
+      : Pressable(
     onTap: onTap ?? () => comingSoon(context, label),
     onLongPress: onLongPress,
     focusScale: 1.03,
@@ -251,7 +298,7 @@ class OutlineCard extends StatelessWidget {
           duration: const Duration(milliseconds: 180),
           foregroundDecoration: BoxDecoration(
             borderRadius: BorderRadius.circular(radius),
-            border: Border.all(color: hovered ? Colors.white : Colors.white.withValues(alpha: .05), width: hovered ? 2 : 1),
+            border: Border.all(color: hovered ? Colors.white : VyseColors.ink.withValues(alpha: .05), width: hovered ? 2 : 1),
           ),
           decoration: BoxDecoration(borderRadius: BorderRadius.circular(radius), color: VyseColors.surface),
           clipBehavior: Clip.antiAlias,
@@ -354,7 +401,17 @@ class PosterCard extends StatelessWidget {
   final int? rank;
 
   @override
-  Widget build(BuildContext context) => OutlineCard(
+  Widget build(BuildContext context) => tvLook
+      // a TV: the TV look's card, the title written under it (whatever [named] says)
+      ? TvCard(
+          title: media.title,
+          onTap: () => openDetails(context, media, heroTag: heroTag),
+          image: Stack(fit: StackFit.expand, children: [
+            Hero(tag: heroTag, child: _image(media.poster())),
+            if (rank != null) Positioned(top: 7, left: 7, child: RankTag(rank: rank!)),
+          ]),
+        )
+      : OutlineCard(
     label: media.title,
     onTap: () => openDetails(context, media, heroTag: heroTag),
     below: named ? CardName(title: media.title, detail: media.year ?? media.kind) : null,
@@ -388,7 +445,7 @@ class CardName extends StatelessWidget {
         children: [
           Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, height: 1.2, fontWeight: FontWeight.w600)),
           if (detail != null && detail!.isNotEmpty)
-            Text(detail!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, height: 1.2, color: VyseColors.textFaint)),
+            Text(detail!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, height: 1.2, color: VyseColors.textFaint)),
         ],
       ),
     ),
@@ -426,7 +483,8 @@ class LandscapeCard extends StatefulWidget {
 }
 
 class _LandscapeCardState extends State<LandscapeCard> {
-  late final _logo = HomeFeed.instance.logo(widget.media);
+  // (not on a TV, where the title is written under the card: one picture less per card)
+  late final _logo = tvLook ? Future<String?>.value() : HomeFeed.instance.logo(widget.media);
 
   /// The logo art was looked for and there is none ([LandscapeCard.standIns]).
   bool _noLogo = false;
@@ -451,6 +509,14 @@ class _LandscapeCardState extends State<LandscapeCard> {
     // its name at rest, on the shade the details have on hover
     final named = !widget.logo || _noLogo;
     final art = m.backdrop('w780') ?? (widget.standIns ? m.poster() : null);
+    if (tvLook) {
+      return TvCard(
+        title: m.title,
+        subtitle: [m.year ?? '', m.kind, '★ ${m.rating.toStringAsFixed(1)}'].where((s) => s.isNotEmpty).join('  ·  '),
+        onTap: () => openDetails(context, m),
+        image: _image(art, alignment: m.backdropPath == null ? const Alignment(0, -.4) : Alignment.center),
+      );
+    }
     return OutlineCard(
       label: m.title,
       onTap: () => openDetails(context, m),
@@ -543,7 +609,7 @@ class _LandscapeCardState extends State<LandscapeCard> {
                     const SizedBox(height: 2),
                     Text(
                       [m.year ?? '', m.kind, '★ ${m.rating.toStringAsFixed(1)}'].where((s) => s.isNotEmpty).join('  ·  '),
-                      style: const TextStyle(fontSize: 10.5, color: VyseColors.textDim),
+                      style: TextStyle(fontSize: 10.5, color: VyseColors.textDim),
                     ),
                   ],
                 ),
@@ -585,9 +651,9 @@ class Top10Card extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
             decoration: BoxDecoration(color: VyseColors.accent, borderRadius: BorderRadius.circular(3)),
-            child: const Text(
+            child: Text(
               'TOP 10',
-              style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w900, color: Colors.black, letterSpacing: .3),
+              style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w900, color: VyseColors.onAccent, letterSpacing: .3),
             ),
           ),
         ),
@@ -625,7 +691,7 @@ class Top10Card extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
                       ),
-                      Text(media.year ?? '', style: const TextStyle(fontSize: 10, color: VyseColors.textDim)),
+                      Text(media.year ?? '', style: TextStyle(fontSize: 10, color: VyseColors.textDim)),
                     ],
                   ),
                 ),
@@ -653,7 +719,7 @@ class PlatformTile extends StatelessWidget {
       query: DiscoverQuery(providers: {provider.id}),
     ),
     builder: (hovered) => ColoredBox(
-      color: hovered ? VyseColors.surfaceHi : const Color(0xFF0D0F18),
+      color: hovered ? VyseColors.surfaceHi : VyseColors.bg,
       child: LayoutBuilder(
         builder: (context, c) {
           final logo = (c.maxHeight * .48).clamp(36.0, 58.0);
@@ -667,7 +733,7 @@ class PlatformTile extends StatelessWidget {
                 child: provider.logo == null
                     ? SizedBox.square(
                         dimension: logo,
-                        child: const Icon(Icons.live_tv_rounded, color: VyseColors.textFaint),
+                        child: Icon(Icons.live_tv_rounded, color: VyseColors.textFaint),
                       )
                     : ClipRRect(
                         borderRadius: BorderRadius.circular(logo * .24),
@@ -737,7 +803,7 @@ class FanGrid extends StatelessWidget {
     final ff = Layout.of(context);
     final inset = Layout.inset(context);
     final cols = columns(context);
-    const gap = 12.0;
+    final gap = tvLook ? tvRowGap : 12.0;
 
     return DpadRevealBlock(
       child: Padding(
@@ -747,7 +813,7 @@ class FanGrid extends StatelessWidget {
         children: [
           ShelfHeader(title: title),
           Padding(
-            padding: EdgeInsets.fromLTRB(inset, 4, ff == FormFactor.phone ? 16 : 40, 0),
+            padding: EdgeInsets.fromLTRB(inset, tvLook ? 12 : 4, ff == FormFactor.phone ? 16 : 40, 0),
             child: LayoutBuilder(
               builder: (context, c) {
                 final w = (c.maxWidth - gap * (cols - 1)) / cols;
@@ -800,7 +866,7 @@ class _FanTileState extends State<FanTile> {
     radius: 10,
     onTap: widget.onTap,
     builder: (hovered) => ColoredBox(
-      color: const Color(0xFF0D0F18),
+      color: VyseColors.bg,
       child: LayoutBuilder(
         builder: (context, c) {
           final ph = c.maxHeight * .62;
@@ -834,9 +900,12 @@ class _FanTileState extends State<FanTile> {
                                     height: ph,
                                     decoration: BoxDecoration(
                                       borderRadius: BorderRadius.circular(5),
-                                      boxShadow: [
-                                        BoxShadow(color: Colors.black.withValues(alpha: .6), blurRadius: 10, offset: const Offset(0, 4)),
-                                      ],
+                                      // (none where the interface is lean: a blur per poster)
+                                      boxShadow: Lean.on
+                                          ? null
+                                          : [
+                                              BoxShadow(color: Colors.black.withValues(alpha: .6), blurRadius: 10, offset: const Offset(0, 4)),
+                                            ],
                                     ),
                                     clipBehavior: Clip.antiAlias,
                                     child: CachedNetworkImage(imageUrl: posters[i].poster('w185')!, fit: BoxFit.cover, memCacheWidth: decodeWidth(context, pw)),
@@ -908,7 +977,7 @@ class StudioTile extends StatelessWidget {
           builder: (hovered) => AnimatedContainer(
             duration: const Duration(milliseconds: 200),
             color: studio.logo == null
-                ? (hovered ? VyseColors.surfaceHi : const Color(0xFF0D0F18))
+                ? (hovered ? VyseColors.surfaceHi : VyseColors.bg)
                 : (hovered ? Colors.white : const Color(0xFFE6E8EF)),
             padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
             alignment: Alignment.center,
@@ -918,7 +987,7 @@ class StudioTile extends StatelessWidget {
                     textAlign: TextAlign.center,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: VyseColors.textDim),
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: VyseColors.textDim),
                   )
                 : AnimatedScale(
                     scale: hovered ? 1.06 : 1,
@@ -939,7 +1008,7 @@ class StudioTile extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
       ),
-      Text([studio.kind, ?studio.country].join(' · '), maxLines: 1, style: const TextStyle(fontSize: 11, color: VyseColors.textFaint)),
+      Text([studio.kind, ?studio.country].join(' · '), maxLines: 1, style: TextStyle(fontSize: 11, color: VyseColors.textFaint)),
     ],
   );
 }

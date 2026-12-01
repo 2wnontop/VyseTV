@@ -6058,7 +6058,7 @@ class _Spinner extends StatelessWidget {
             ? const SizedBox(width: 0)
             : Padding(
                 padding: const EdgeInsets.only(top: 16),
-                child: Text(note!, style: const TextStyle(fontSize: 13, color: VyseColors.textDim)),
+                child: Text(note!, style: const TextStyle(fontSize: 13, color: VyseDark.textDim)),
               ),
       ),
     ]),
@@ -6103,7 +6103,7 @@ class PlaybackProblem extends StatelessWidget {
                 if (line.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
-                    child: Text(_sentence(line), textAlign: TextAlign.center, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, height: 1.35, color: VyseColors.textDim)),
+                    child: Text(_sentence(line), textAlign: TextAlign.center, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, height: 1.35, color: VyseDark.textDim)),
                   ),
             ]),
           ),
@@ -6174,7 +6174,7 @@ class _PhoneTransport extends StatelessWidget {
         // (a short note sits as it did; a long one, why a link did not play, wraps in the middle)
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 28),
-          child: Text(note!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim)),
+          child: Text(note!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, color: VyseDark.textDim)),
         ),
       ],
     ]);
@@ -6397,7 +6397,7 @@ class _VoiceButtons extends StatelessWidget {
               child: Icon(
                 Voice.talking.value ? Icons.mic_rounded : Icons.mic_none_rounded,
                 size: 22,
-                color: Voice.talking.value ? const Color(0xFF3DDC97) : VyseColors.textDim,
+                color: Voice.talking.value ? const Color(0xFF3DDC97) : VyseDark.textDim,
               ),
             )
           else
@@ -6618,7 +6618,7 @@ class _MiniWindowState extends State<_MiniWindow> {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 11.5, color: VyseColors.textDim),
+                  style: const TextStyle(fontSize: 11.5, color: VyseDark.textDim),
                 ),
               ),
             ),

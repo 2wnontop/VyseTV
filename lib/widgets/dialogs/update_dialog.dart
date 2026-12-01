@@ -96,7 +96,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                 child: LinearProgressIndicator(
                   value: stage == UpdateStage.verifying ? null : up.progress,
                   minHeight: 6,
-                  backgroundColor: Colors.white.withValues(alpha: .08),
+                  backgroundColor: VyseColors.ink.withValues(alpha: .08),
                   color: VyseColors.accent,
                 ),
               ),
@@ -108,14 +108,14 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                         if (total > 0) '${bytesLabel(up.received)} of ${bytesLabel(total)}' else bytesLabel(up.received),
                         if (up.progress != null) '${(up.progress! * 100).floor()}%',
                       ].where((s) => s.isNotEmpty).join('  ·  '),
-                style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim, fontFeatures: [FontFeature.tabularFigures()]),
+                style: TextStyle(fontSize: 12.5, color: VyseColors.textDim, fontFeatures: [FontFeature.tabularFigures()]),
               ),
             ];
             actions = [if (stage == UpdateStage.downloading) TextButton(key: const ValueKey('cancel'), onPressed: up.cancel, child: const Text('Cancel'))];
           case UpdateStage.installing:
             title = Platform.isWindows || Platform.isLinux ? 'Restarting VyseTV' : 'Installing';
             body = [
-              const Row(
+              Row(
                 children: [
                   SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: VyseColors.accent)),
                   SizedBox(width: 14),
@@ -135,13 +135,13 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                     : Platform.isMacOS
                     ? 'The disk image is open. Close VyseTV, drag the new VyseTV to Applications, then open it again.'
                     : 'The download opened in your browser. Install it from there.',
-                style: const TextStyle(color: VyseColors.textDim, height: 1.5),
+                style: TextStyle(color: VyseColors.textDim, height: 1.5),
               ),
             ];
             actions = [_primary('Done', close)];
           case UpdateStage.failed:
             title = "The update didn't go through";
-            body = [Text(up.error ?? 'Something went wrong.', style: const TextStyle(color: VyseColors.textDim, height: 1.5))];
+            body = [Text(up.error ?? 'Something went wrong.', style: TextStyle(color: VyseColors.textDim, height: 1.5))];
             actions = [
               TextButton(key: const ValueKey('close'), onPressed: close, child: const Text('Close')),
               if (up.newer != null) _primary('Try again', up.update),
@@ -151,7 +151,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             body = [
               Text(
                 ['You have ${up.current}', if (u.date.isNotEmpty) 'released ${u.date}', if ((up.file?.size ?? 0) > 0) bytesLabel(up.file!.size)].join('  ·  '),
-                style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim),
+                style: TextStyle(fontSize: 12.5, color: VyseColors.textDim),
               ),
               if (u.notes.isNotEmpty) ...[
                 const SizedBox(height: 14),
@@ -159,12 +159,12 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                   child: Container(
                     constraints: BoxConstraints(maxHeight: (size.height * .34).clamp(90, 280)),
                     padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-                    decoration: BoxDecoration(color: Colors.white.withValues(alpha: .04), borderRadius: BorderRadius.circular(10)),
+                    decoration: BoxDecoration(color: VyseColors.ink.withValues(alpha: .04), borderRadius: BorderRadius.circular(10)),
                     child: _scrollbarOnTv(
                       tv,
                       SingleChildScrollView(
                         controller: _notes,
-                        child: Text(u.notes, style: const TextStyle(fontSize: 13.5, height: 1.5, color: Color(0xFFD5D8E6))),
+                        child: Text(u.notes, style: TextStyle(fontSize: 13.5, height: 1.5, color: VyseColors.textSoft)),
                       ),
                     ),
                   ),
@@ -178,11 +178,11 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                   children: [
                     _PhoneCode(up.phoneLink!),
                     const SizedBox(width: 16),
-                    Expanded(child: Text('${up.how}.', style: const TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.45))),
+                    Expanded(child: Text('${up.how}.', style: TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.45))),
                   ],
                 ),
               ] else
-                Text('${up.how}.', style: const TextStyle(fontSize: 12.5, color: VyseColors.textFaint)),
+                Text('${up.how}.', style: TextStyle(fontSize: 12.5, color: VyseColors.textFaint)),
             ];
             actions = Updater.byPhone ? [
               TextButton(
@@ -211,7 +211,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             body = [
               Text(
                 up.stage == UpdateStage.checking ? 'One moment.' : 'VyseTV ${up.current} is the newest version.',
-                style: const TextStyle(color: VyseColors.textDim, height: 1.5),
+                style: TextStyle(color: VyseColors.textDim, height: 1.5),
               ),
             ];
             actions = [TextButton(key: const ValueKey('close'), onPressed: close, child: const Text('Close'))];
@@ -223,7 +223,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           child: Dialog(
             backgroundColor: VyseColors.surface,
             insetPadding: EdgeInsets.symmetric(horizontal: size.width < 520 ? 16 : 24, vertical: 24),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: VyseColors.stroke)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: VyseColors.stroke)),
             child: Focus(
               canRequestFocus: false,
               skipTraversal: true,
@@ -275,7 +275,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     padding: const EdgeInsets.only(left: 4),
     child: DpadStart(
       child: FilledButton(
-        style: FilledButton.styleFrom(backgroundColor: VyseColors.accent, foregroundColor: Colors.black),
+        style: FilledButton.styleFrom(backgroundColor: VyseColors.accent, foregroundColor: VyseColors.onAccent),
         onPressed: onTap,
         child: Text(label, style: const TextStyle(fontWeight: FontWeight.w800)),
       ),

@@ -76,6 +76,10 @@ class TorrServerControllerSubprocess implements TorrServerController {
       selectedPort.toString(),
       '-d',
       resolvedDataDir.path,
+      // VyseTV: listen on loopback only. With no address TorrServer binds every interface,
+      // leaving its unauthenticated API open to anyone on the same network.
+      '-i',
+      '127.0.0.1',
     ];
 
     if (extraArgs != null) {
@@ -370,9 +374,9 @@ class TorrServerControllerSubprocess implements TorrServerController {
   }
 
   @override
-  Uri streamUrl(String hash, {int fileIndex = 0}) {
+  Uri streamUrl(String hash, {int fileIndex = 0, String? name}) {
     _ensureRunning();
-    return _restClient!.streamUrl(hash, fileIndex: fileIndex);
+    return _restClient!.streamUrl(hash, fileIndex: fileIndex, name: name);
   }
 
   @override

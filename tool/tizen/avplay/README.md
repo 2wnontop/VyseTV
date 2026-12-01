@@ -29,6 +29,11 @@ spinner, with no sound and no error. The plugin hands a web address to the TV's 
     the app listened.
 - `plus_player.cc`: a failed preparation is logged ("Prepare callback: success=0") and marked for
   the above.
+- `plus_player.cc`: `vyseBufferConfig` in `playerOptions` holds the player's buffer settings. An
+  example is `{"buffering_timeout_in_sec_for_play": 60}`. They are set before the player
+  prepares, which is the only time it takes them. The plugin's own `setBufferConfig` can only
+  come after that. The app uses it for streams from this TV: a torrent still finding peers, or
+  the TV converter making its first pieces.
 - `video_player_tizen_plugin.cc`: `vyseBasicPlayer: true` in `playerOptions` sends a web address
   to the TV's basic media player (the plugin's MediaPlayer, which it otherwise uses only for
   files).

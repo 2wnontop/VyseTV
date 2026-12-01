@@ -150,11 +150,11 @@ class _TunerDialogState extends State<_TunerDialog> {
   String get _name => widget.provider.name.trim().isEmpty ? widget.provider.host : widget.provider.name.trim();
 
   List<Widget> _body() {
-    const dim = TextStyle(fontSize: 14, color: VyseColors.textDim, height: 1.45);
+    final dim = TextStyle(fontSize: 14, color: VyseColors.textDim, height: 1.45);
     final o = _outcome;
     switch (_stage) {
       case _Stage.intro:
-        return const [
+        return [
           Text(
             "Checks how many connections the account accepts, then measures the download speed on the provider's ports and with more and more connections. "
             'It takes about two minutes and downloads a lot of test data: often more than 1 GB, and up to about 4 GB on a fast line. '
@@ -168,7 +168,7 @@ class _TunerDialogState extends State<_TunerDialog> {
         return [
           Row(
             children: [
-              const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: VyseColors.accent)),
+              SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: VyseColors.accent)),
               const SizedBox(width: 12),
               Expanded(child: Text(_stopping ? 'Stopping…' : tuneProgressText(_progress), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, height: 1.4))),
             ],
@@ -176,7 +176,7 @@ class _TunerDialogState extends State<_TunerDialog> {
           ..._readings(_progress?.readings ?? const []),
         ];
       case _Stage.stopped:
-        return [const Text('Stopped. Nothing was changed.', style: dim), ..._readings(o?.readings ?? const [])];
+        return [Text('Stopped. Nothing was changed.', style: dim), ..._readings(o?.readings ?? const [])];
       case _Stage.failed:
         final f = o as TuneFailed;
         return [Text(tuneFailureText(f), style: const TextStyle(fontSize: 14, color: Color(0xFFF87171), height: 1.45)), ..._readings(f.readings)];
@@ -211,7 +211,7 @@ class _TunerDialogState extends State<_TunerDialog> {
                     maxLines: 1,
                     softWrap: false,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim, fontFeatures: [FontFeature.tabularFigures()]),
+                    style: TextStyle(fontSize: 12.5, color: VyseColors.textDim, fontFeatures: [FontFeature.tabularFigures()]),
                   ),
                 ),
             ],
@@ -250,7 +250,7 @@ class _TunerDialogState extends State<_TunerDialog> {
       child: Dialog(
         backgroundColor: VyseColors.surface,
         insetPadding: EdgeInsets.symmetric(horizontal: size.width < 520 ? 16 : 24, vertical: 24),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: VyseColors.stroke)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: VyseColors.stroke)),
         child: Focus(
           canRequestFocus: false,
           skipTraversal: true,
@@ -269,7 +269,7 @@ class _TunerDialogState extends State<_TunerDialog> {
                         width: 38,
                         height: 38,
                         decoration: BoxDecoration(shape: BoxShape.circle, color: VyseColors.accent.withValues(alpha: .14)),
-                        child: const Icon(Icons.speed_rounded, color: VyseColors.accent, size: 20),
+                        child: Icon(Icons.speed_rounded, color: VyseColors.accent, size: 20),
                       ),
                       const SizedBox(width: 12),
                       Expanded(

@@ -404,7 +404,7 @@ class Torrents {
             episodeTitle: episodeTitle,
             torrentName: title,
           );
-    final url = c.streamUrl(hash, fileIndex: pick.id).toString();
+    final url = c.streamUrl(hash, fileIndex: pick.id, name: pick.path).toString();
     await _warm(url, pick.length);
     return url;
   }
@@ -448,7 +448,7 @@ class Torrents {
       final files = (await c.getTorrent(hash)).fileStats;
       return [
         for (final f in files)
-          if (RegExp(r'\.(srt|ass|ssa|vtt)$', caseSensitive: false).hasMatch(f.path)) (path: f.path, url: c.streamUrl(hash, fileIndex: f.id).toString()),
+          if (RegExp(r'\.(srt|ass|ssa|vtt)$', caseSensitive: false).hasMatch(f.path)) (path: f.path, url: c.streamUrl(hash, fileIndex: f.id, name: f.path).toString()),
       ];
     } catch (_) {
       return const [];

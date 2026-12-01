@@ -481,7 +481,7 @@ class _BrowserLivePlayerState extends State<BrowserLivePlayer> {
               children: [
                 Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
                 if (item.subtitle != null)
-                  Text(item.subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: VyseColors.textDim)),
+                  Text(item.subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: VyseDark.textDim)),
               ],
             ),
           ),
@@ -528,7 +528,7 @@ class _BrowserLivePlayerState extends State<BrowserLivePlayer> {
                     data: SliderThemeData(
                       trackHeight: 3,
                       activeTrackColor: Colors.white,
-                      inactiveTrackColor: Colors.white.withValues(alpha: .22),
+                      inactiveTrackColor: VyseDark.ink.withValues(alpha: .22),
                       thumbColor: Colors.white,
                       overlayShape: SliderComponentShape.noOverlay,
                       thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
@@ -581,9 +581,9 @@ class _BrowserLivePlayerState extends State<BrowserLivePlayer> {
           margin: const EdgeInsets.all(10),
           padding: const EdgeInsets.fromLTRB(22, 18, 22, 10),
           decoration: BoxDecoration(
-            color: VyseColors.surface.withValues(alpha: .94),
+            color: VyseDark.surface.withValues(alpha: .94),
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: VyseColors.strokeHi),
+            border: Border.all(color: VyseDark.strokeHi),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -592,7 +592,7 @@ class _BrowserLivePlayerState extends State<BrowserLivePlayer> {
               const SizedBox(height: 8),
               const Text("This stream isn't playing", style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
               const SizedBox(height: 3),
-              const Text('The source may be offline or busy.', style: TextStyle(fontSize: 12.5, color: VyseColors.textDim)),
+              Text('The source may be offline or busy.', style: TextStyle(fontSize: 12.5, color: VyseDark.textDim)),
               const SizedBox(height: 8),
               Row(
                 mainAxisSize: MainAxisSize.min,

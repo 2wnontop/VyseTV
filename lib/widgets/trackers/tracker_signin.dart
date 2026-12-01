@@ -119,7 +119,7 @@ class _SignInState extends State<_SignIn> {
 
   @override
   Widget build(BuildContext context) {
-    const dim = TextStyle(color: VyseColors.textDim, height: 1.5);
+    final dim = TextStyle(color: VyseColors.textDim, height: 1.5);
     return AlertDialog(
       backgroundColor: VyseColors.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -131,17 +131,17 @@ class _SignInState extends State<_SignIn> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (!_pasting) ...[
-              const Text('Finish signing in in your browser. VyseTV picks it up by itself.', style: dim),
+              Text('Finish signing in in your browser. VyseTV picks it up by itself.', style: dim),
               if (_error == null) ...[
                 const SizedBox(height: 16),
-                const SizedBox(height: 3, child: LinearProgressIndicator(color: VyseColors.accent, backgroundColor: Colors.white10)),
+                SizedBox(height: 3, child: LinearProgressIndicator(color: VyseColors.accent, backgroundColor: VyseColors.ink.withValues(alpha: .10))),
               ],
               if (widget.paste) ...[
                 const SizedBox(height: 10),
                 TextButton(onPressed: _switchToPaste, child: const Text('Paste a token instead')),
               ],
             ] else ...[
-              const Text('Open AniList, approve VyseTV, then copy the token it shows and paste it here.', style: dim),
+              Text('Open AniList, approve VyseTV, then copy the token it shows and paste it here.', style: dim),
               const SizedBox(height: 10),
               Align(
                 alignment: Alignment.centerLeft,
@@ -172,7 +172,7 @@ class _SignInState extends State<_SignIn> {
         if (!_pasting && _error != null) TextButton(onPressed: _viaBrowser, child: const Text('Try again')),
         if (_pasting)
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: VyseColors.accent, foregroundColor: Colors.black),
+            style: FilledButton.styleFrom(backgroundColor: VyseColors.accent, foregroundColor: VyseColors.onAccent),
             onPressed: _busy ? null : _usePasted,
             child: const Text('Connect', style: TextStyle(fontWeight: FontWeight.w800)),
           ),
@@ -239,7 +239,7 @@ class _DeviceCodeDialogState extends State<_DeviceCodeDialog> {
 
   @override
   Widget build(BuildContext context) {
-    const dim = TextStyle(color: VyseColors.textDim, height: 1.5);
+    final dim = TextStyle(color: VyseColors.textDim, height: 1.5);
     final c = _code;
     final left = c == null ? Duration.zero : c.expiresAt.difference(DateTime.now());
     final mins = left.inMinutes, secs = left.inSeconds % 60;
@@ -256,7 +256,7 @@ class _DeviceCodeDialogState extends State<_DeviceCodeDialog> {
             if (_error != null)
               Text(_error!, style: const TextStyle(color: Color(0xFFFF8A8C), fontSize: 13, height: 1.4))
             else if (c == null)
-              const SizedBox(height: 3, child: LinearProgressIndicator(color: VyseColors.accent, backgroundColor: Colors.white10))
+              SizedBox(height: 3, child: LinearProgressIndicator(color: VyseColors.accent, backgroundColor: VyseColors.ink.withValues(alpha: .10)))
             else ...[
               Text('Go to ${c.site} and enter this code. VyseTV connects as soon as you approve it.', style: dim),
               const SizedBox(height: 16),
@@ -270,7 +270,7 @@ class _DeviceCodeDialogState extends State<_DeviceCodeDialog> {
               Center(
                 child: Text(
                   left > Duration.zero ? 'Expires in $mins:${secs.toString().padLeft(2, '0')}' : 'Expired',
-                  style: const TextStyle(color: VyseColors.textDim, fontSize: 12.5),
+                  style: TextStyle(color: VyseColors.textDim, fontSize: 12.5),
                 ),
               ),
               const SizedBox(height: 12),

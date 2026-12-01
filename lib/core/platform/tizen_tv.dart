@@ -96,6 +96,38 @@ abstract final class TizenTv {
     '/usr/apps/$packageId/lib',
   ];
 
+  /// The TV's model as Tizen names it (`http://tizen.org/system/model_name`), or null where it
+  /// says none. Asked once. Which form a Samsung set gives (its sales name, UE43T5300, or a
+  /// chassis code) is not written down: the report card shows it, and the player's film plans
+  /// (tizen_film_plan.dart) read it only when it is a sales name.
+  static String? get modelName {
+    if (!isTv) return null;
+    final known = _model;
+    if (known != null) return known.isEmpty ? null : known;
+    String found = '';
+    try {
+      final lib = DynamicLibrary.open('libcapi-system-info.so.0');
+      final get = lib.lookupFunction<Int32 Function(Pointer<Utf8>, Pointer<Pointer<Utf8>>), int Function(Pointer<Utf8>, Pointer<Pointer<Utf8>>)>('system_info_get_platform_string');
+      final key = 'http://tizen.org/system/model_name'.toNativeUtf8();
+      final out = malloc<Pointer<Utf8>>()..value = nullptr;
+      try {
+        if (get(key, out) == 0 && out.value != nullptr) {
+          found = out.value.toDartString().trim();
+          malloc.free(out.value); // (the system hands over a copy made with malloc)
+        }
+      } finally {
+        malloc.free(key);
+        malloc.free(out);
+      }
+    } catch (_) {
+      // (no such library: not a TV)
+    }
+    _model = found;
+    return found.isEmpty ? null : found;
+  }
+
+  static String? _model;
+
   /// The package's res/ folder, from Tizen's app framework (null where there is none: a PC).
   static String? _resourceDir() {
     try {

@@ -157,7 +157,7 @@ const channelArt = <String, ChannelArt>{
   'ziggo_sport': ChannelArt(logo: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c1/Ziggo_Sport_logo_2026.svg/960px-Ziggo_Sport_logo_2026.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail'),
 };
 
-const _base = [Color(0xFF171A2E), Color(0xFF0D0F18)];
+const _base = [Color(0xFF171A2E), Color(0xFF151515)];
 
 /// Premium channels on top of the built-in list. Same matching rules: keywords in, exclude out.
 final extraChannels = <HardcodedChannel>[

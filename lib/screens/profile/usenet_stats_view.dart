@@ -38,7 +38,7 @@ class _UsenetStatisticsSectionState extends State<UsenetStatisticsSection> {
         backgroundColor: VyseColors.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('Reset statistics', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-        content: const Text('Clear all provider and indexer statistics? This cannot be undone.', style: TextStyle(color: VyseColors.textDim)),
+        content: Text('Clear all provider and indexer statistics? This cannot be undone.', style: TextStyle(color: VyseColors.textDim)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           TextButton(
@@ -205,7 +205,7 @@ class _Header extends StatelessWidget {
       maxLines: 1,
       softWrap: false,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: VyseColors.accent),
+      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: VyseColors.accent),
     ),
   );
 }
@@ -224,7 +224,7 @@ class _InfoRow extends StatelessWidget {
       children: [
         Expanded(
           flex: 5,
-          child: Text(label, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: VyseColors.textDim)),
+          child: Text(label, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: VyseColors.textDim)),
         ),
         const SizedBox(width: 12),
         Flexible(
@@ -264,7 +264,7 @@ class _StatCard extends StatelessWidget {
       children: [
         _Header(title),
         if (rows.isEmpty)
-          const Text('No data yet', style: TextStyle(fontSize: 13, color: VyseColors.textFaint))
+          Text('No data yet', style: TextStyle(fontSize: 13, color: VyseColors.textFaint))
         else
           for (final (label, value) in rows) _InfoRow(label, value),
       ],
@@ -302,7 +302,7 @@ class _BarCard extends StatelessWidget {
                 children: [
                   Expanded(
                     flex: 3,
-                    child: Text(name, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: VyseColors.textDim)),
+                    child: Text(name, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: VyseColors.textDim)),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -377,7 +377,7 @@ class _TitleText extends StatelessWidget {
           children: [
             Text(title, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
             const SizedBox(height: 3),
-            Text(subtitle, maxLines: lines, softWrap: lines > 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.3)),
+            Text(subtitle, maxLines: lines, softWrap: lines > 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.3)),
           ],
         ),
       ),

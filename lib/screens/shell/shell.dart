@@ -12,6 +12,7 @@ import '../../core/layout.dart';
 import '../../core/nav.dart';
 import '../../core/nav_sections.dart';
 import '../../core/theme.dart';
+import '../../core/tv_theme.dart';
 import '../../core/lean.dart';
 import '../../data/account/account.dart';
 import '../../data/app_settings.dart';
@@ -36,6 +37,7 @@ import '../../core/platform/platform_detector.dart' show PlatformDetector;
 import '../../core/platform/tizen_tv.dart' show LinuxTv;
 import '../../widgets/dialogs/update_dialog.dart';
 import '../../widgets/common.dart';
+import '../../widgets/tv.dart';
 import '../../widgets/dialogs/p2p_consent.dart';
 import '../../widgets/audiobook_widgets.dart';
 import '../anime/anime_page.dart';
@@ -327,11 +329,11 @@ class _AppShellState extends State<AppShell> {
         Text.rich(
           TextSpan(children: [
             TextSpan(text: '${m.name} replied in ${n.placeName}  ', style: const TextStyle(fontWeight: FontWeight.w800)),
-            TextSpan(text: m.body.replaceAll('\n', ' '), style: const TextStyle(color: VyseColors.textDim)),
+            TextSpan(text: m.body.replaceAll('\n', ' '), style: TextStyle(color: VyseColors.textDim)),
           ]),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 13, color: VyseColors.text),
+          style: TextStyle(fontSize: 13, color: VyseColors.text),
         ),
         icon: Icons.reply_rounded,
         onTap: () => PartyAlerts.onOpen?.call(n.kind == 'lounge' ? 'lounge:${n.placeId}' : 'room'),
@@ -350,11 +352,11 @@ class _AppShellState extends State<AppShell> {
         Text.rich(
           TextSpan(children: [
             TextSpan(text: '$who  ', style: const TextStyle(fontWeight: FontWeight.w800)),
-            TextSpan(text: m.body.replaceAll('\n', ' '), style: const TextStyle(color: VyseColors.textDim)),
+            TextSpan(text: m.body.replaceAll('\n', ' '), style: TextStyle(color: VyseColors.textDim)),
           ]),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 13, color: VyseColors.text),
+          style: TextStyle(fontSize: 13, color: VyseColors.text),
         ),
         icon: Icons.chat_bubble_rounded,
         // pressing it opens their chat in a small window that stays over whatever you're doing
@@ -609,7 +611,7 @@ class _AppShellState extends State<AppShell> {
                   : EdgeInsets.only(
                       top: Layout.windowChrome(context),
                       left: phone ? 0 : Layout.railCollapsed,
-                      bottom: phone && hiders == 0 ? 60 + MediaQuery.paddingOf(context).bottom : 0,
+                      bottom: phone && hiders == 0 ? 80 + MediaQuery.paddingOf(context).bottom : 0,
                     ),
               child: region!,
             ),
@@ -626,7 +628,7 @@ class _AppShellState extends State<AppShell> {
                 opacity: _railOpen ? 1 : 0,
                 duration: const Duration(milliseconds: 300),
                 curve: Curves.easeOut,
-                // (dark all the way across the open rail, then fading: it faded from the start,
+                // (the page's colour all the way across the open rail, then fading: it faded from the start,
                 // and a bright poster behind the labels drowned the ring on them, a Samsung
                 // tester, 2026-11-27)
                 child: LayoutBuilder(builder: (context, c) {
@@ -635,7 +637,7 @@ class _AppShellState extends State<AppShell> {
                   // (on a TV from a strip of itself, core/baked_gradient.dart)
                   return GradientBox(
                     gradient: LinearGradient(
-                      colors: const [Color(0xF205070D), Color(0xE605070D), Color(0x0005070D)],
+                      colors: [VyseColors.bg.withValues(alpha: .95), VyseColors.bg.withValues(alpha: .9), VyseColors.bg.withValues(alpha: 0)],
                       stops: [0, rail, (rail + .25).clamp(rail, 1.0).toDouble()],
                     ),
                   );
@@ -759,16 +761,17 @@ class _AmbientGlow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
-        child: ValueListenableBuilder(
-          valueListenable: AppSettings.themeId,
-          builder: (context, _, _) {
+        child: ListenableBuilder(
+          listenable: Listenable.merge([AppSettings.themeId, AppSettings.themeStyle]),
+          builder: (context, _) {
             final t = AppSettings.theme;
             return AnimatedSwitcher(
               duration: const Duration(milliseconds: 500),
               // (not on the weakest TV boxes, core/lean.dart: it is the whole screen blended
               // through a round gradient for every frame of every page. On other TVs from a
               // picture of itself: core/baked_gradient.dart)
-              child: !t.glow || Lean.weak
+              // (VyseTV's own style only: the Solid one is the theme's colours, no light)
+              child: !t.glow || Lean.weak || AppSettings.solidStyle
                   ? const SizedBox.expand()
                   : GradientBox(
                       key: ValueKey(t.id),
@@ -922,8 +925,62 @@ class _SideRailState extends State<SideRail> {
     super.dispose();
   }
 
+  // VyseTV's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => classicLook ? _vyse(context) : _m3(context);
+
+  Widget _m3(BuildContext context) {
+    final top = Layout.topChrome(context);
+    final items = widget.items;
+    return MouseRegion(
+      onEnter: (_) {
+        _hovered = true;
+        _sync();
+      },
+      onExit: (_) {
+        _hovered = false;
+        _sync();
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutQuart,
+        width: _open ? Layout.railExpanded : Layout.railCollapsed,
+        child: LayoutBuilder(builder: (context, c) {
+          final itemH = (c.maxHeight < 620) ? 46.0 : 60.0;
+          return Column(children: [
+            SizedBox(height: top + (isDesktopNative ? 0 : 18)),
+            _RailBrand(open: _open),
+            // (on a TV the y's tail hangs into this gap: it needs it all)
+            SizedBox(height: tvLook ? 26 : (c.maxHeight < 620 ? 20 : 44)),
+            Expanded(
+              child: SingleChildScrollView(
+                physics: const ClampingScrollPhysics(),
+                child: Stack(children: [
+                  Column(children: [
+                    for (final item in items)
+                      _RailItem(
+                        key: ValueKey(item.id),
+                        item: item,
+                        height: itemH,
+                        active: item.id == widget.selected,
+                        open: _open,
+                        onTap: () => widget.onSelect(item.id),
+                        focusNode: widget.focusNodeFor?.call(item.id),
+                      ),
+                  ]),
+                ]),
+              ),
+            ),
+            _RailFloating(open: _open),
+            _RailProfile(open: _open, onTap: widget.onProfile, focusNode: widget.focusNodeFor?.call('profile')),
+            const SizedBox(height: 20),
+          ]);
+        }),
+      ),
+    );
+  }
+
+  Widget _vyse(BuildContext context) {
     final top = Layout.topChrome(context);
     final items = widget.items;
     final at = items.indexWhere((s) => s.id == widget.selected);
@@ -998,11 +1055,14 @@ class _RailBrand extends StatelessWidget {
   const _RailBrand({required this.open});
   final bool open;
 
+  /// The circle's size: TV M3's drawer header is smaller than the desktop rail's.
+  static double get _mark => tvLook ? 28 : 34;
+
   @override
   Widget build(BuildContext context) => SizedBox(
         height: 44,
         child: Row(children: [
-          const SizedBox(width: Layout.railCollapsed, child: Center(child: VyseMark(size: 34))),
+          SizedBox(width: Layout.railCollapsed, child: Center(child: VyseMark(size: _mark))),
           Expanded(
             child: AnimatedOpacity(
               opacity: open ? 1 : 0,
@@ -1033,8 +1093,24 @@ class _RailItem extends StatelessWidget {
   final FocusNode? focusNode;
 
   // the ring sits where the lit capsule of the selected entry sits
+  // VyseTV's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _newLook
   @override
-  Widget build(BuildContext context) => Pressable(
+  Widget build(BuildContext context) => classicLook ? _vyse(context) : _newLook(context);
+
+  Widget _newLook(BuildContext context) => tvLook
+      ? tvRailEntry(
+          context,
+          onTap: onTap,
+          focusNode: focusNode,
+          height: height,
+          selected: active,
+          open: open,
+          label: item.label,
+          icon: (color) => _NavIcon(item: item, active: active, color: color, size: 24),
+        )
+      : _m3(context);
+
+  Widget _vyse(BuildContext context) => Pressable(
         onTap: onTap,
         focusNode: focusNode,
         focusRadius: 14,
@@ -1081,6 +1157,57 @@ class _RailItem extends StatelessWidget {
           );
         },
       );
+
+  /// Phone and PC: M3's `NavigationRail`. The selected section's icon sits in a 56 x 32 pill;
+  /// opened (under the mouse, or with focus in it) the rail is extended and the pill takes the
+  /// label in as well.
+  Widget _m3(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    final pill = (height - 8).clamp(32.0, 56.0);
+    return Pressable(
+      onTap: onTap,
+      focusNode: focusNode,
+      focusRadius: open ? pill / 2 : 16,
+      focusInset: open
+          ? EdgeInsets.symmetric(horizontal: 12, vertical: (height - pill) / 2)
+          : EdgeInsets.fromLTRB((Layout.railCollapsed - 56) / 2, (height - 32) / 2, 0, (height - 32) / 2),
+      builder: (context, hovered, pressed) {
+        final fg = active ? s.onSecondaryContainer : s.onSurfaceVariant;
+        final layer = s.onSurface.withValues(alpha: pressed ? .10 : (hovered ? .08 : 0));
+        final fill = active ? Color.alphaBlend(layer, s.secondaryContainer) : layer;
+        return SizedBox(
+          height: height,
+          child: LayoutBuilder(builder: (context, c) => Stack(children: [
+            AnimatedPositioned(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              left: open ? 12 : (Layout.railCollapsed - 56) / 2,
+              width: open ? (c.maxWidth - 24).clamp(56.0, double.infinity) : 56,
+              top: (height - (open ? pill : 32)) / 2,
+              height: open ? pill : 32,
+              child: DecoratedBox(decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(open ? pill / 2 : 16))),
+            ),
+            Row(children: [
+              SizedBox(width: Layout.railCollapsed, child: Center(child: _NavIcon(item: item, active: active, color: fg, size: 24))),
+              Expanded(
+                child: AnimatedOpacity(
+                  opacity: open ? 1 : 0,
+                  duration: Duration(milliseconds: open ? 200 : 80),
+                  child: Text(
+                    item.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.clip,
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(color: fg, fontWeight: active ? FontWeight.w700 : FontWeight.w500),
+                  ),
+                ),
+              ),
+            ]),
+          ])),
+        );
+      },
+    );
+  }
 }
 
 class _RailProfile extends StatelessWidget {
@@ -1089,8 +1216,51 @@ class _RailProfile extends StatelessWidget {
   final VoidCallback onTap;
   final FocusNode? focusNode;
 
+  // VyseTV's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
   @override
-  Widget build(BuildContext context) => Pressable(
+  Widget build(BuildContext context) => classicLook ? _vyse(context) : _m3(context);
+
+  Widget _m3(BuildContext context) => tvLook
+      ? tvRailEntry(
+          context,
+          onTap: onTap,
+          focusNode: focusNode,
+          height: 56,
+          open: open,
+          label: AppSettings.displayName.value,
+          icon: (_) => const Avatar(size: 32),
+        )
+      : Pressable(
+        onTap: onTap,
+        focusNode: focusNode,
+        focusRadius: 14,
+        focusInset: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        builder: (context, hovered, _) => SizedBox(
+          height: 56,
+          child: Row(children: [
+            const SizedBox(width: Layout.railCollapsed, child: Center(child: Avatar(size: 32))),
+            Expanded(
+              child: AnimatedOpacity(
+                opacity: open ? 1 : 0,
+                duration: const Duration(milliseconds: 200),
+                child: ValueListenableBuilder(
+                  valueListenable: AppSettings.displayName,
+                  builder: (context, name, _) => Text(name,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 16,
+                        color: hovered ? VyseColors.text : VyseColors.textDim,
+                      )),
+                ),
+              ),
+            ),
+          ]),
+        ),
+      );
+
+  Widget _vyse(BuildContext context) => Pressable(
         onTap: onTap,
         focusNode: focusNode,
         focusRadius: 14,
@@ -1136,6 +1306,16 @@ class _RailFloating extends StatelessWidget {
       builder: (context, _) {
         if (!FloatingLayer.showing) return const SizedBox.shrink();
         final chat = FloatingLayer.chatOnly;
+        if (tvLook) {
+          return tvRailEntry(
+            context,
+            onTap: FloatingLayer.enter,
+            height: 56,
+            open: open,
+            label: chat ? 'Chat' : 'Mini player',
+            icon: (color) => Icon(chat ? Icons.chat_bubble_outline_rounded : Icons.picture_in_picture_alt_rounded, size: 24, color: color),
+          );
+        }
         return Pressable(
           onTap: FloatingLayer.enter,
           focusRadius: 14,
@@ -1146,7 +1326,7 @@ class _RailFloating extends StatelessWidget {
               SizedBox(
                 width: Layout.railCollapsed,
                 child: Center(
-                  child: Icon(chat ? Icons.chat_bubble_outline_rounded : Icons.picture_in_picture_alt_rounded, size: 23, color: hovered ? VyseColors.text : const Color(0xFF8B90A3)),
+                  child: Icon(chat ? Icons.chat_bubble_outline_rounded : Icons.picture_in_picture_alt_rounded, size: 23, color: hovered ? VyseColors.text : VyseColors.textDim),
                 ),
               ),
               Expanded(
@@ -1219,7 +1399,7 @@ class Avatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(1.5),
-        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white.withValues(alpha: .35))),
+        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: VyseColors.ink.withValues(alpha: .35))),
         child: ProfileAvatar(size: size - 3),
       );
 }
@@ -1229,11 +1409,15 @@ class Avatar extends StatelessWidget {
 // Not a section: always the last thing in the bar, whatever the navbar hides.
 const _profileItem = NavItem('profile', 'Profile', Icons.person_outline_rounded, Icons.person_rounded);
 
-/// Every tab in one row that scrolls sideways; the selected tab is kept in view.
+// The way to the sections the bar has no room for (M3: three to five destinations).
+const _moreItem = NavItem('more', 'More', Icons.more_horiz_rounded, Icons.more_horiz_rounded);
+
+/// Phone: M3's NavigationBar. The first sections (in the order set in Settings → Appearance), More for
+/// the rest, and Profile.
 class BottomBar extends StatefulWidget {
   const BottomBar({super.key, required this.items, required this.selected, required this.onSelect, required this.onProfile, this.focusNodeFor});
 
-  /// The focus node for an entry (a section id, or 'profile').
+  /// The focus node for an entry (a section id, 'more' or 'profile').
   final FocusNode Function(String id)? focusNodeFor;
 
   /// The sections to show, in order (Settings → Appearance → Navigation).
@@ -1244,20 +1428,30 @@ class BottomBar extends StatefulWidget {
   final ValueChanged<String> onSelect;
   final VoidCallback onProfile;
 
+  /// With More (Settings > Appearance > Navigation > Phone navbar): how many destinations the
+  /// bar holds, Profile included (Material 3's NavigationBar takes three to five). More sections
+  /// than fit go behind More.
+  static const most = 5;
+
   @override
   State<BottomBar> createState() => _BottomBarState();
 }
 
 class _BottomBarState extends State<BottomBar> {
+  // ── the sliding bar: every section, in a bar that slides sideways ──
+
   static const _itemW = 74.0;
   final _scroll = ScrollController();
 
   /// Where the section on screen sits in the bar, -1 when the bar doesn't have it.
   static int _place(BottomBar w) => w.items.indexWhere((s) => s.id == w.selected);
 
+  bool get _sliding => AppSettings.phoneNav.value != 'more';
+
   @override
   void initState() {
     super.initState();
+    AppSettings.phoneNav.addListener(_restyled);
     WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(animate: false));
   }
 
@@ -1270,12 +1464,18 @@ class _BottomBarState extends State<BottomBar> {
 
   @override
   void dispose() {
+    AppSettings.phoneNav.removeListener(_restyled);
     _scroll.dispose();
     super.dispose();
   }
 
+  void _restyled() {
+    setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(animate: false));
+  }
+
   void _reveal({bool animate = true}) {
-    if (!mounted || !_scroll.hasClients) return;
+    if (!mounted || !_sliding || !_scroll.hasClients) return;
     final at = _place(widget);
     if (at < 0) return;
     final p = _scroll.position;
@@ -1287,14 +1487,61 @@ class _BottomBarState extends State<BottomBar> {
     }
   }
 
+  // ── with More: the first sections, and the rest in a sheet ──
+
+  /// The sections in the bar itself; the rest are behind More.
+  List<NavItem> get _shown {
+    final all = widget.items;
+    return all.length <= BottomBar.most - 1 ? all : all.take(BottomBar.most - 2).toList();
+  }
+
+  List<NavItem> get _more => widget.items.skip(_shown.length).toList();
+
+  void _openMore() {
+    final more = _more;
+    showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      builder: (sheet) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+          child: Wrap(children: [
+            for (final (i, item) in more.indexed)
+              FractionallySizedBox(
+                widthFactor: .25,
+                child: _BottomItem(
+                  item: item,
+                  active: widget.selected == item.id,
+                  // with a D-pad the sheet opens on the section on screen, or the first
+                  autofocusFallback: widget.selected == item.id || (i == 0 && !more.any((m) => m.id == widget.selected)),
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    widget.onSelect(item.id);
+                  },
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final bar = _sliding ? _slidingBar(context) : _moreBar(context);
+    // Android: a solid bar instead of blurring the scrolling page behind it every frame
+    if (lightEffects) return bar;
+    return ClipRect(child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20), child: bar));
+  }
+
+  Widget _slidingBar(BuildContext context) {
     final bottom = MediaQuery.paddingOf(context).bottom;
-    final bar = Container(
+    return Container(
       padding: EdgeInsets.only(bottom: bottom),
       decoration: BoxDecoration(
         color: VyseColors.bg.withValues(alpha: lightEffects ? .97 : .82),
-        border: const Border(top: BorderSide(color: VyseColors.stroke)),
+        border: Border(top: BorderSide(color: VyseColors.stroke)),
       ),
       child: SizedBox(
         height: 60,
@@ -1306,22 +1553,51 @@ class _BottomBarState extends State<BottomBar> {
           itemCount: widget.items.length + 1,
           itemBuilder: (context, i) {
             if (i == widget.items.length) {
-              return _BottomItem(item: _profileItem, active: false, onTap: widget.onProfile, focusNode: widget.focusNodeFor?.call('profile'));
+              return _SlideItem(item: _profileItem, active: false, onTap: widget.onProfile, focusNode: widget.focusNodeFor?.call('profile'));
             }
             final item = widget.items[i];
-            return _BottomItem(item: item, active: widget.selected == item.id, onTap: () => widget.onSelect(item.id), focusNode: widget.focusNodeFor?.call(item.id));
+            return _SlideItem(item: item, active: widget.selected == item.id, onTap: () => widget.onSelect(item.id), focusNode: widget.focusNodeFor?.call(item.id));
           },
         ),
       ),
     );
-    // Android: a solid bar instead of blurring the scrolling page behind it every frame
-    if (lightEffects) return bar;
-    return ClipRect(child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20), child: bar));
+  }
+
+  Widget _moreBar(BuildContext context) {
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    final shown = _shown;
+    final more = _more;
+    // Material 3's NavigationBar: 80 dp on surfaceContainer, the destinations sharing its width
+    return Container(
+      padding: EdgeInsets.only(bottom: bottom),
+      color: Theme.of(context).colorScheme.surfaceContainer.withValues(alpha: lightEffects ? 1 : .9),
+      child: SizedBox(
+        height: 80,
+        child: Row(children: [
+          for (final item in shown)
+            Expanded(
+              child: _BottomItem(item: item, active: widget.selected == item.id, onTap: () => widget.onSelect(item.id), focusNode: widget.focusNodeFor?.call(item.id)),
+            ),
+          if (more.isNotEmpty)
+            Expanded(
+              child: _BottomItem(
+                item: _moreItem,
+                active: more.any((m) => m.id == widget.selected),
+                onTap: _openMore,
+                focusNode: widget.focusNodeFor?.call('more'),
+              ),
+            ),
+          Expanded(child: _BottomItem(item: _profileItem, active: false, onTap: widget.onProfile, focusNode: widget.focusNodeFor?.call('profile'))),
+        ]),
+      ),
+    );
   }
 }
 
-class _BottomItem extends StatelessWidget {
-  const _BottomItem({required this.item, required this.active, required this.onTap, this.focusNode});
+/// A section in the sliding bar: its icon and name, a short line of the accent over the one on
+/// screen.
+class _SlideItem extends StatelessWidget {
+  const _SlideItem({required this.item, required this.active, required this.onTap, this.focusNode});
   final NavItem item;
   final bool active;
   final VoidCallback onTap;
@@ -1345,7 +1621,7 @@ class _BottomItem extends StatelessWidget {
               margin: const EdgeInsets.only(bottom: 6),
               decoration: BoxDecoration(color: VyseColors.accent, borderRadius: BorderRadius.circular(2)),
             ),
-            _NavIcon(item: item, active: active, color: active ? VyseColors.text : const Color(0xFF8B90A3), size: 21),
+            _NavIcon(item: item, active: active, color: active ? VyseColors.text : Color.lerp(VyseColors.textDim, VyseColors.textFaint, .5)!, size: 21),
             const SizedBox(height: 4),
             Text(item.label,
                 maxLines: 1,
@@ -1358,6 +1634,55 @@ class _BottomItem extends StatelessWidget {
           ]),
         ),
       );
+}
+
+class _BottomItem extends StatelessWidget {
+  const _BottomItem({required this.item, required this.active, required this.onTap, this.focusNode, this.autofocusFallback = false});
+  final NavItem item;
+  final bool active;
+  final VoidCallback onTap;
+  final FocusNode? focusNode;
+  final bool autofocusFallback;
+
+  // M3's NavigationBar destination: the icon in a 64 x 32 pill (filled when it is the section on
+  // screen), the label under it
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return Pressable(
+      onTap: onTap,
+      focusNode: focusNode,
+      autofocusFallback: autofocusFallback,
+      focusRadius: 16,
+      focusInset: const EdgeInsets.fromLTRB(5, 12, 5, 36),
+      builder: (context, hovered, pressed) {
+        final layer = s.onSurface.withValues(alpha: pressed ? .10 : (hovered ? .08 : 0));
+        return SizedBox(
+          height: 80,
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              width: 64,
+              height: 32,
+              decoration: BoxDecoration(
+                color: active ? Color.alphaBlend(layer, s.secondaryContainer) : layer,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Center(child: _NavIcon(item: item, active: active, color: active ? s.onSecondaryContainer : s.onSurfaceVariant, size: 24)),
+            ),
+            const SizedBox(height: 4),
+            Text(item.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                      color: active ? s.onSurface : s.onSurfaceVariant,
+                    )),
+          ]),
+        );
+      },
+    );
+  }
 }
 
 // ───────────────────────── Desktop window chrome ─────────────────────────
@@ -1398,9 +1723,9 @@ class _WinButton extends StatelessWidget {
           width: 40,
           height: 32,
           color: hovered
-              ? (danger ? const Color(0xFFE5383B) : Colors.white.withValues(alpha: .08))
+              ? (danger ? const Color(0xFFE5383B) : VyseColors.ink.withValues(alpha: .08))
               : Colors.transparent,
-          child: Icon(icon, size: 13, color: hovered ? Colors.white : const Color(0xFF8B90A3)),
+          child: Icon(icon, size: 13, color: hovered ? (danger ? Colors.white : VyseColors.text) : Color.lerp(VyseColors.textDim, VyseColors.textFaint, .5)),
         ),
       );
 }
@@ -1421,7 +1746,7 @@ class _PlaceholderPage extends StatelessWidget {
               const SizedBox(height: 18),
               Text(item.label, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -.6)),
               const SizedBox(height: 6),
-              const Text('Coming soon.', style: TextStyle(color: VyseColors.textDim)),
+              Text('Coming soon.', style: TextStyle(color: VyseColors.textDim)),
             ]),
           ),
         ),

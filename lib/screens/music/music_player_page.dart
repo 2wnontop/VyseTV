@@ -104,7 +104,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
         focusNode: _picture.node,
         autofocus: true,
         child: Scaffold(
-          backgroundColor: VyseColors.bg,
+          backgroundColor: VyseDark.bg,
           body: ListenableBuilder(
             listenable: _p,
             builder: (context, _) {
@@ -141,7 +141,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
         GlassIconButton(icon: Icons.keyboard_arrow_down_rounded, label: 'Close (Esc)', size: 40, onTap: _close),
         const Spacer(),
         Column(children: [
-          const Text('NOW PLAYING', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: VyseColors.textDim)),
+          const Text('NOW PLAYING', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: VyseDark.textDim)),
           const SizedBox(height: 2),
           Text(t.album, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
         ]),
@@ -250,7 +250,7 @@ class _Backdrop extends StatelessWidget {
         child: Stack(key: ValueKey(url), fit: StackFit.expand, children: [
           // Lean (a TV): the cover as a wash of its colours in one draw, not blurred live (ArtWash)
           if (Lean.on)
-            ArtWash(url: url, sigma: 70, filter: ArtWash.veil(VyseColors.bg.withValues(alpha: .45)))
+            ArtWash(url: url, sigma: 70, filter: ArtWash.veil(VyseDark.bg.withValues(alpha: .45)))
           else
             ImageFiltered(
               imageFilter: ImageFilter.blur(sigmaX: 70, sigmaY: 70),
@@ -261,7 +261,7 @@ class _Backdrop extends StatelessWidget {
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: [Color(0x9907080F), Color(0xE607080F)],
+                colors: [Color(0x99121212), Color(0xE6121212)],
               ),
             ),
           ),
@@ -320,7 +320,7 @@ class _Info extends StatelessWidget {
               },
         builder: (context, hovered, _) => Text(track.artist,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: hovered ? VyseColors.text : accentOf(context))),
+            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: hovered ? VyseDark.text : accentOf(context))),
       ),
       const SizedBox(height: 6),
       Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -329,14 +329,14 @@ class _Info extends StatelessWidget {
         IconButton(
           tooltip: 'Add to playlist',
           iconSize: 22,
-          color: VyseColors.textDim,
+          color: VyseDark.textDim,
           onPressed: () => showAddToPlaylist(context, [track]),
           icon: const Icon(Icons.playlist_add_rounded),
         ),
         IconButton(
           tooltip: 'Start radio from this song',
           iconSize: 21,
-          color: VyseColors.textDim,
+          color: VyseDark.textDim,
           onPressed: () => MusicPlayer.instance.startRadio(track),
           icon: const Icon(Icons.sensors_rounded),
         ),
@@ -378,7 +378,7 @@ class _SeekState extends State<_Seek> {
           builder: (context, pos, _) {
             final max = total.inMilliseconds.toDouble().clamp(1.0, double.infinity);
             final value = (_drag ?? sentTo?.inMilliseconds.toDouble() ?? pos.inMilliseconds.toDouble()).clamp(0.0, max);
-            const style = TextStyle(fontSize: 11.5, color: VyseColors.textDim, fontFeatures: [FontFeature.tabularFigures()]);
+            const style = TextStyle(fontSize: 11.5, color: VyseDark.textDim, fontFeatures: [FontFeature.tabularFigures()]);
             return Column(children: [
               SliderTheme(
                 data: SliderThemeData(
@@ -425,7 +425,7 @@ class _Transport extends StatelessWidget {
           tooltip: label,
           onPressed: onTap,
           iconSize: 22,
-          color: on ? accentOf(context) : VyseColors.textDim,
+          color: on ? accentOf(context) : VyseDark.textDim,
           icon: Icon(icon),
         );
     return Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -462,7 +462,7 @@ class _Volume extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Icon(player.volume == 0 ? Icons.volume_off_rounded : Icons.volume_down_rounded, size: 18, color: VyseColors.textDim),
+        Icon(player.volume == 0 ? Icons.volume_off_rounded : Icons.volume_down_rounded, size: 18, color: VyseDark.textDim),
         SizedBox(
           width: 180,
           child: SliderTheme(
@@ -483,7 +483,7 @@ class _Volume extends StatelessWidget {
             ),
           ),
         ),
-        const Icon(Icons.volume_up_rounded, size: 18, color: VyseColors.textDim),
+        const Icon(Icons.volume_up_rounded, size: 18, color: VyseDark.textDim),
       ]);
 }
 
@@ -549,7 +549,7 @@ class _LyricsViewState extends State<_LyricsView> {
           if (!synced) {
             return SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
-              child: Text(d.plainLyrics, style: const TextStyle(fontSize: 17, height: 1.7, fontWeight: FontWeight.w600, color: Color(0xFFDADCE6))),
+              child: Text(d.plainLyrics, style: const TextStyle(fontSize: 17, height: 1.7, fontWeight: FontWeight.w600, color: Color(0xFFDCDCDC))),
             );
           }
           if (!identical(_lines, d.syncedLines)) {
@@ -582,7 +582,7 @@ class _LyricsViewState extends State<_LyricsView> {
                           fontWeight: FontWeight.w800,
                           letterSpacing: -.4,
                           color: i == _current
-                              ? VyseColors.text
+                              ? VyseDark.text
                               : hovered
                                   ? Colors.white.withValues(alpha: .7)
                                   : Colors.white.withValues(alpha: i < _current ? .35 : .45),
@@ -634,7 +634,7 @@ class _QueueView extends StatelessWidget {
                     index: i,
                     child: const MouseRegion(
                       cursor: SystemMouseCursors.grab,
-                      child: Padding(padding: EdgeInsets.all(6), child: Icon(Icons.drag_indicator_rounded, size: 18, color: VyseColors.textFaint)),
+                      child: Padding(padding: EdgeInsets.all(6), child: Icon(Icons.drag_indicator_rounded, size: 18, color: VyseDark.textFaint)),
                     ),
                   ),
                   Artwork(url: t.coverUrl, size: 40, radius: 6),
@@ -642,7 +642,7 @@ class _QueueView extends StatelessWidget {
                   Expanded(
                     child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                      Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: VyseColors.textDim)),
+                      Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: VyseDark.textDim)),
                     ]),
                   ),
                   // came on its own (autoplay or radio), not added by you
@@ -651,12 +651,12 @@ class _QueueView extends StatelessWidget {
                       margin: const EdgeInsets.only(left: 6),
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(borderRadius: BorderRadius.circular(5), color: Colors.white.withValues(alpha: .08)),
-                      child: const Text('Autoplay', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: VyseColors.textFaint)),
+                      child: const Text('Autoplay', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: VyseDark.textFaint)),
                     ),
                   IconButton(
                     tooltip: 'Remove',
                     iconSize: 16,
-                    color: VyseColors.textFaint,
+                    color: VyseDark.textFaint,
                     onPressed: () => p.removeAt(p.index + 1 + i),
                     icon: const Icon(Icons.close_rounded),
                   ),

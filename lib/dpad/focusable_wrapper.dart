@@ -11,6 +11,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../core/platform/device_performance.dart';
+import '../core/tv_theme.dart'; // VyseTV: the TV look's border and no glow
 import 'dpad_navigator.dart';
 import 'dpad_reveal.dart';
 import 'dpad_select_long_press_controller.dart';
@@ -123,6 +124,9 @@ class FocusableWrapper extends StatefulWidget {
   /// [FocusTheme.onMediaFocusFill] instead of the theme-derived fill.
   final Color? focusColor;
 
+  /// VyseTV: the ring's width. Null: the TV look's (TV M3: 3 dp), or [FocusTheme.focusBorderWidth].
+  final double? focusBorderWidth;
+
   /// Whether to disable the scale animation on focus.
   /// Useful for elements like sliders where scaling looks odd.
   final bool disableScale;
@@ -183,6 +187,7 @@ class FocusableWrapper extends StatefulWidget {
     this.enableLongPress = false,
     this.useBackgroundFocus = false,
     this.focusColor,
+    this.focusBorderWidth,
     this.disableScale = false,
     this.focusScale = FocusTheme.focusScale,
     this.useFocusGlow = false,
@@ -345,7 +350,7 @@ class _FocusableWrapperState extends State<FocusableWrapper> with SingleTickerPr
       final duration = FocusTheme.getAnimationDuration(context);
       if (controller.duration != duration) controller.duration = duration;
       controller.forward();
-      if (widget.useFocusGlow && !DevicePerformance.isReduced) _showGlow();
+      if (widget.useFocusGlow && !DevicePerformance.isReduced && TvTheme.maybeOf(context) == null) _showGlow();
     } else {
       final controller = _animationController;
       if (controller == null) return;
@@ -570,6 +575,7 @@ class _FocusableWrapperState extends State<FocusableWrapper> with SingleTickerPr
         fallbackRadius: _radius,
         shape: _shape,
         scale: widget.disableScale ? 1 : widget.focusScale,
+        width: widget.focusBorderWidth ?? TvTheme.maybeOf(context)?.borderWidth ?? FocusTheme.focusBorderWidth,
         inset: widget.focusInset,
         fill: widget.useBackgroundFocus,
         link: _glowInserted ? _glowLink : null,

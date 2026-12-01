@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../data/app_settings.dart';
 import 'theme.dart';
 
 /// The colour of the theme picked in Settings → Appearance, for the parts of the app that wear
@@ -15,21 +14,16 @@ class ThemeAccent extends InheritedWidget {
   bool updateShouldNotify(ThemeAccent old) => old.color != color;
 }
 
-/// Keeps [ThemeAccent] in step with the Appearance setting.
-Widget withThemeAccent(Widget? child) => ValueListenableBuilder<String>(
-  valueListenable: AppSettings.themeId,
-  builder: (context, _, _) => ThemeAccent(color: AppSettings.theme.color, child: child ?? const SizedBox.shrink()),
+/// Keeps [ThemeAccent] in step with the theme: the scheme's primary (the theme picked in
+/// Settings > Appearance, or the system's colours).
+Widget withThemeAccent(Widget? child) => Builder(
+  builder: (context) => ThemeAccent(color: Theme.of(context).colorScheme.primary, child: child ?? const SizedBox.shrink()),
 );
 
-Color accentOf(BuildContext context) => ThemeAccent.maybeOf(context)?.color ?? AppSettings.theme.color;
+Color accentOf(BuildContext context) => ThemeAccent.maybeOf(context)?.color ?? VyseColors.accent;
 
-/// The accent's deeper end, for gradients (Vyse's own amber keeps its orange).
-Color accentHotOf(BuildContext context) {
-  final c = accentOf(context);
-  if (c.toARGB32() == VyseColors.accent.toARGB32()) return VyseColors.accentHot;
-  final hsl = HSLColor.fromColor(c);
-  return hsl.withHue((hsl.hue - 10) % 360).withLightness((hsl.lightness - .08).clamp(0, 1)).toColor();
-}
+/// The accent's deeper end, for gradients.
+Color accentHotOf(BuildContext context) => VyseColors.deeper(accentOf(context));
 
-/// Text and icons on the accent: dark on light accents (amber, emerald, cyan), white on deep ones.
+/// Text and icons on the accent.
 Color onAccentOf(BuildContext context) => accentOf(context).computeLuminance() > .3 ? Colors.black : Colors.white;

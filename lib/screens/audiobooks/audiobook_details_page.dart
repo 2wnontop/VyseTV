@@ -69,7 +69,7 @@ class _AudiobookDetailsPageState extends State<AudiobookDetailsPage> {
             child: Lean.on
                 ? Stack(fit: StackFit.expand, children: [
                     ArtWash(url: b.coverImage, sigma: 44, filter: ArtWash.veil(VyseColors.bg.withValues(alpha: .55))),
-                    const Scrim.bottom(alphas: [1, 0], stops: [0, 1]),
+                    Scrim.bottom(alphas: [1, 0], stops: [0, 1]),
                   ])
                 : ShaderMask(
               blendMode: BlendMode.dstIn,
@@ -121,7 +121,7 @@ class _AudiobookDetailsPageState extends State<AudiobookDetailsPage> {
                               style: TextStyle(fontSize: phone ? 26 : 38, fontWeight: FontWeight.w800, letterSpacing: -1.1, height: 1.08)),
                           if (b.author != null && b.author!.isNotEmpty) ...[
                             const SizedBox(height: 8),
-                            Text(b.author!, style: const TextStyle(color: VyseColors.accent, fontWeight: FontWeight.w600, fontSize: 14)),
+                            Text(b.author!, style: TextStyle(color: VyseColors.accent, fontWeight: FontWeight.w600, fontSize: 14)),
                           ],
                           const SizedBox(height: 20),
                           _actions(),
@@ -164,7 +164,7 @@ class _AudiobookDetailsPageState extends State<AudiobookDetailsPage> {
               if (saved != null && chapters.isNotEmpty)
                 Text(
                   '${saved.chapterTitle ?? 'Chapter ${saved.chapter + 1}'} · ${fmtClock(saved.position)}',
-                  style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim),
+                  style: TextStyle(fontSize: 12.5, color: VyseColors.textDim),
                 ),
             ]);
           },
@@ -234,7 +234,7 @@ class _ChapterTile extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
-              color: Colors.white.withValues(alpha: current ? .08 : (hovered ? .06 : 0)),
+              color: VyseColors.ink.withValues(alpha: current ? .08 : (hovered ? .06 : 0)),
             ),
             child: Row(children: [
               SizedBox(
@@ -247,7 +247,7 @@ class _ChapterTile extends StatelessWidget {
                 child: Text(title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: current ? VyseColors.text : const Color(0xFFDADCE6))),
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: current ? VyseColors.text : VyseColors.textSoft)),
               ),
               Icon(hovered ? Icons.play_arrow_rounded : Icons.headphones_rounded, size: 18, color: hovered ? VyseColors.text : VyseColors.textFaint),
             ]),

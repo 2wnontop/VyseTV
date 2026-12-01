@@ -37,11 +37,13 @@ import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'core/frame_timing.dart';
+import 'core/interface_scale.dart';
 import 'core/layout.dart';
 import 'core/lean.dart';
 import 'core/nav.dart' show rootNavigatorKey;
 import 'core/logs/perf.dart';
 import 'core/theme.dart';
+import 'core/tv_theme.dart' show tvLook;
 import 'dpad/dpad_root.dart';
 import 'dpad/input_mode_tracker.dart';
 import 'core/platform/apple_tv.dart';
@@ -201,10 +203,10 @@ Future<void> main() async {
 
   if (isDesktopNative) {
     await windowManager.ensureInitialized();
-    const options = WindowOptions(
+    final options = WindowOptions(
       title: 'VyseTV',
-      size: Size(1440, 900),
-      minimumSize: Size(400, 640),
+      size: const Size(1440, 900),
+      minimumSize: const Size(400, 640),
       center: true,
       backgroundColor: VyseColors.bg,
       titleBarStyle: TitleBarStyle.hidden,
@@ -236,19 +238,44 @@ class VyseApp extends StatelessWidget {
 
   // InputModeTracker knows whether a remote (or the keyboard's arrows) or a pointer is in
   // charge. Focus is only ever drawn for the first; a mouse or a finger sees no change.
+  //
+  // The theme: Material 3 from the theme picked in Settings > Appearance, or, for the default
+  // one, Material You's colours (Android 12+) or Windows' accent (DynamicColorBuilder), light or
+  // dark as set there. A TV is always dark, in TV Material 3.
   @override
   Widget build(BuildContext context) => InputModeTracker(
-        child: MaterialApp(
-          title: 'VyseTV',
-          navigatorKey: rootNavigatorKey,
-          debugShowCheckedModeBanner: false,
-          theme: buildVyseTheme(),
-          scrollBehavior: const VyseScrollBehavior(),
-          home: home,
-          // (a TV: Settings > Appearance > Interface > Show frame timing, over everything)
-          builder: (context, child) => FrameTimingReadout(
-            child: _TvTextSize(
-              child: MacFullScreenScope(child: withThemeAccent(DpadRoot(onBack: () => rootNavigatorKey.currentState?.maybePop(), child: child ?? const SizedBox.shrink()))),
+        child: SystemColors(
+          builder: (light, dark) => ListenableBuilder(
+            listenable: Listenable.merge([AppSettings.themeId, AppSettings.themeMode, AppSettings.themeStyle]),
+            builder: (context, _) => MaterialApp(
+              title: 'VyseTV',
+              navigatorKey: rootNavigatorKey,
+              debugShowCheckedModeBanner: false,
+              theme: buildVyseTheme(brightness: Brightness.light, system: light),
+              darkTheme: buildVyseTheme(brightness: Brightness.dark, system: dark),
+              themeMode: switch (tvLook ? 'dark' : AppSettings.themeMode.value) {
+                'light' => ThemeMode.light,
+                'system' => ThemeMode.system,
+                _ => ThemeMode.dark,
+              },
+              scrollBehavior: const VyseScrollBehavior(),
+              home: home,
+              builder: (context, child) {
+                // the app's own colours follow the scheme in use: when it changes (a theme picked,
+                // light or dark, the system's colours), every page is drawn again once
+                if (VyseColors.use(Theme.of(context).colorScheme)) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) => rebuildForTheme());
+                }
+                // (a TV: Settings > Appearance > Interface > Show frame timing, over everything;
+                // Settings > Appearance > Interface size: everything, menus and sheets too)
+                return FrameTimingReadout(
+                  child: InterfaceScale(
+                    child: _TvTextSize(
+                      child: MacFullScreenScope(child: withThemeAccent(DpadRoot(onBack: () => rootNavigatorKey.currentState?.maybePop(), child: child ?? const SizedBox.shrink()))),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
         ),

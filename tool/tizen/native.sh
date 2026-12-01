@@ -13,6 +13,10 @@
 #  * libvyse_usenet.so: the Usenet engine, inside the app's process, as built by the
 #    usenet-engine workflow (packages/vyse_usenet/binaries/vyse-usenet-tizen-arm.zip, checked
 #    against binaries/manifest.json).
+#  * libvyse_tvconv.so: the TV converter, FFmpeg inside it (native/tvconv): a film file the TV's
+#    player can't take as it is goes to it as HLS from 127.0.0.1. Built here from its source
+#    (native/tvconv/build.py, FFmpeg and zlib fetched and checked against their SHA-256; cached
+#    in native/tvconv/build/cache).
 #
 # Both are built for 32-bit ARM against Tizen 6.0, which every newer TV runs too.
 #
@@ -80,6 +84,10 @@ got="$(sha256sum "$USENET_ZIP" | cut -d' ' -f1)"
 [ "$got" = "$want" ] || { echo "vyse-usenet-tizen-arm.zip is not the build manifest.json names ($got)"; exit 1; }
 unzip -o -q "$USENET_ZIP" libvyse_usenet.so -d "$OUT"
 
+echo "== the TV converter"
+TIZEN_STUDIO="$TS" python3 "$REPO/native/tvconv/build.py" tizen-arm "$WORK/tvconv"
+cp "$WORK/tvconv/libvyse_tvconv.so" "$OUT/"
+
 echo "== what was built"
 for lib in "$OUT"/*.so; do
   file "$lib"
@@ -100,4 +108,17 @@ usenet_syms="$(readelf --dyn-syms -W "$OUT/libvyse_usenet.so" | grep -v ' UND ')
 for sym in VyseUsenetStart VyseUsenetStop VyseUsenetError; do
   grep -qw "$sym" <<<"$usenet_syms" || { echo "libvyse_usenet.so has no $sym"; exit 1; }
 done
+# (the converter: its vtc_* functions and nothing else; from the TV only its C library; called
+# the soft-float way, as Tizen's own libraries are)
+conv_syms="$(readelf --dyn-syms -W "$OUT/libvyse_tvconv.so" | awk '$5=="GLOBAL" && $7!="UND" {print $8}')"
+for sym in vtc_start vtc_probe vtc_open vtc_close vtc_status vtc_subtitles vtc_log vtc_free; do
+  grep -qx "$sym" <<<"$conv_syms" || { echo "libvyse_tvconv.so has no $sym"; exit 1; }
+done
+if grep -vq '^vtc_' <<<"$conv_syms"; then echo "libvyse_tvconv.so exports more than vtc_*"; exit 1; fi
+conv_needs="$(readelf -d "$OUT/libvyse_tvconv.so" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')"
+for n in $conv_needs; do
+  case "$n" in libc.so.6|libm.so.6|libpthread.so.0|libdl.so.2|ld-linux.so.3|libgcc_s.so.1) ;; *) echo "libvyse_tvconv.so needs $n"; exit 1 ;; esac
+done
+conv_abi="$(readelf -A "$OUT/libvyse_tvconv.so")"
+if grep -q 'Tag_ABI_VFP_args: VFP registers' <<<"$conv_abi"; then echo "libvyse_tvconv.so calls the hard-float way"; exit 1; fi
 echo "native libraries ready in $OUT"

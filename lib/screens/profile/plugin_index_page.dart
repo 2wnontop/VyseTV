@@ -267,7 +267,7 @@ class _PluginIndexPageState extends State<PluginIndexPage> {
           count == null
               ? 'Repositories of scraper plugins from the community, checked every day.'
               : '$count repositories with $plugins plugins from the community, checked every day. One press adds a repository to Your addons.',
-          style: const TextStyle(fontSize: 14, height: 1.4, color: VyseColors.textDim),
+          style: TextStyle(fontSize: 14, height: 1.4, color: VyseColors.textDim),
         ),
       ],
     );
@@ -379,7 +379,7 @@ class _RepoCard extends StatelessWidget {
                             ),
                             if (p.featured) ...[
                               const SizedBox(width: 6),
-                              const Tooltip(message: 'Picked', child: Icon(Icons.auto_awesome_rounded, size: 15, color: VyseColors.accent)),
+                              Tooltip(message: 'Picked', child: Icon(Icons.auto_awesome_rounded, size: 15, color: VyseColors.accent)),
                             ],
                           ],
                         ),
@@ -388,7 +388,7 @@ class _RepoCard extends StatelessWidget {
                           [if (p.author.isNotEmpty) 'by ${p.author}', p.kind == 'vega' ? 'Vega providers' : 'Scraper list'].join(' · '),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12.5, color: VyseColors.textFaint),
+                          style: TextStyle(fontSize: 12.5, color: VyseColors.textFaint),
                         ),
                       ],
                     ),
@@ -415,10 +415,10 @@ class _RepoCard extends StatelessWidget {
                   if (p.stars > 0) ...[
                     const Icon(Icons.star_rounded, size: 14, color: VyseColors.star),
                     const SizedBox(width: 3),
-                    Text('${p.stars}', style: const TextStyle(fontSize: 12, color: VyseColors.textDim, fontWeight: FontWeight.w600)),
+                    Text('${p.stars}', style: TextStyle(fontSize: 12, color: VyseColors.textDim, fontWeight: FontWeight.w600)),
                     const SizedBox(width: 10),
                   ],
-                  if (p.updated != null) Text(_ago(p.updated), style: const TextStyle(fontSize: 12, color: VyseColors.textFaint)),
+                  if (p.updated != null) Text(_ago(p.updated), style: TextStyle(fontSize: 12, color: VyseColors.textFaint)),
                 ],
               ),
             ],
@@ -586,12 +586,12 @@ class _SearchBox extends StatelessWidget {
       style: const TextStyle(fontSize: 15),
       decoration: InputDecoration(
         hintText: 'Search plugins, sites, languages',
-        hintStyle: const TextStyle(color: VyseColors.textFaint),
+        hintStyle: TextStyle(color: VyseColors.textFaint),
         isDense: true,
         filled: true,
         fillColor: Colors.white.withValues(alpha: .06),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        prefixIcon: const Icon(Icons.search_rounded, size: 20, color: VyseColors.textDim),
+        prefixIcon: Icon(Icons.search_rounded, size: 20, color: VyseColors.textDim),
         suffixIcon: controller.text.isEmpty ? null : IconButton(tooltip: 'Clear', icon: const Icon(Icons.close_rounded, size: 18), onPressed: controller.clear),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
         focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: VyseColors.accent.withValues(alpha: .7))),
@@ -641,7 +641,7 @@ class _Note extends StatelessWidget {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14.5, height: 1.4, color: VyseColors.textDim)),
+        Text(text, textAlign: TextAlign.center, style: TextStyle(fontSize: 14.5, height: 1.4, color: VyseColors.textDim)),
         const SizedBox(height: 16),
         action,
       ],

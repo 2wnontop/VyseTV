@@ -50,6 +50,7 @@ import '../../core/layout.dart';
 import '../../core/nav_sections.dart';
 import '../../core/theme.dart';
 import '../../core/lean.dart';
+import '../../core/tv_theme.dart';
 import '../../data/app_settings.dart';
 import '../../data/updates/updater.dart';
 import '../../widgets/dialogs/update_dialog.dart';
@@ -66,6 +67,8 @@ import '../../widgets/common.dart';
 import '../../widgets/voice_search.dart';
 import '../../widgets/page_scrollbar.dart';
 import '../../widgets/section_chrome.dart';
+import '../../widgets/m3.dart';
+import '../../widgets/tv.dart';
 import 'avatar_picker.dart';
 import '../../data/usenet/newznab.dart' show Newznab;
 import '../../data/usenet/nntp.dart' show NntpResult, NntpTarget, nntpResultText, testProvider;
@@ -78,7 +81,7 @@ import 'usenet_tuner_dialog.dart' show showConnectionTuner;
 
 part 'usenet_settings.dart';
 
-const _card = Color(0xFF0D0F18);
+Color get _card => VyseColors.surface;
 const _danger = Color(0xFFF26B6B);
 
 enum _Tab {
@@ -128,16 +131,20 @@ class _ProfilePageState extends State<ProfilePage> {
 
   void _pick(_Tab t) => setState(() => _tab = _last = t);
 
+  // (lean: the tab just changes, with no cross-fade of two pages of settings)
   Widget _content() => AnimatedSwitcher(
-    duration: const Duration(milliseconds: 220),
+    duration: Lean.on ? Duration.zero : const Duration(milliseconds: 220),
     child: KeyedSubtree(
       key: ValueKey(_tab),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(_tab.label, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -.8)),
+          Text(_tab.label,
+              style: tvLook
+                  ? Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)
+                  : const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -.8)),
           const SizedBox(height: 6),
-          Text(_tab.blurb, style: const TextStyle(fontSize: 13, color: VyseColors.textDim)),
+          Text(_tab.blurb, style: TextStyle(fontSize: 13, color: VyseColors.textDim)),
           const SizedBox(height: 26),
           switch (_tab) {
             _Tab.account => const _AccountTab(),
@@ -272,7 +279,7 @@ class _Header extends StatelessWidget {
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              border: Border.all(color: Colors.white.withValues(alpha: hovered ? 1 : .85), width: 2),
+              border: Border.all(color: VyseColors.ink.withValues(alpha: hovered ? 1 : .85), width: 2),
             ),
             child: ProfileAvatar(size: size - 10),
           ),
@@ -306,9 +313,9 @@ class _Header extends StatelessWidget {
               style: TextStyle(fontSize: phone ? 28 : 40, fontWeight: FontWeight.w800, letterSpacing: -1.2, height: 1.05),
             ),
             const SizedBox(height: 8),
-            Text(u == null ? 'Local profile  ·  not signed in' : '@${u.username}', style: const TextStyle(fontSize: 14, color: VyseColors.textDim)),
+            Text(u == null ? 'Local profile  ·  not signed in' : '@${u.username}', style: TextStyle(fontSize: 14, color: VyseColors.textDim)),
             const SizedBox(height: 3),
-            Text(u == null ? 'Sign in to use your profile on every device' : u.email, style: const TextStyle(fontSize: 12.5, color: VyseColors.textFaint)),
+            Text(u == null ? 'Sign in to use your profile on every device' : u.email, style: TextStyle(fontSize: 12.5, color: VyseColors.textFaint)),
           ],
         );
       },
@@ -369,7 +376,7 @@ class ProfileAvatar extends StatelessWidget {
     valueListenable: AppSettings.avatarUrl,
     builder: (context, url, _) {
       final fallback = Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           shape: BoxShape.circle,
           gradient: LinearGradient(colors: [VyseColors.violet, VyseColors.accentHot]),
         ),
@@ -403,11 +410,21 @@ class _SmallButton extends StatelessWidget {
   final bool primary;
   final bool danger;
 
+  // the main one filled; the rest outlined (TV) or tonal (phone and PC)
+  // VyseTV's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
   @override
-  Widget build(BuildContext context) => Pressable(
+  Widget build(BuildContext context) => classicLook ? _vyse(context) : _m3(context);
+
+  Widget _m3(BuildContext context) => tvLook
+      ? primary
+          ? TvButton(icon: icon, label: label, onTap: onTap)
+          : TvButton.outlined(icon: icon, label: label, onTap: onTap)
+      : M3Button(icon: icon, label: label, onTap: onTap, danger: danger, kind: primary ? M3Kind.filled : M3Kind.tonal);
+
+  Widget _vyse(BuildContext context) => Pressable(
     onTap: onTap,
     builder: (context, hovered, pressed) {
-      final fg = primary ? Colors.black : (danger ? _danger : VyseColors.text);
+      final fg = primary ? VyseColors.onPill : (danger ? _danger : VyseColors.text);
       return AnimatedScale(
         scale: pressed ? .95 : 1,
         duration: const Duration(milliseconds: 120),
@@ -417,10 +434,10 @@ class _SmallButton extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(10),
             color: primary
-                ? (hovered ? Colors.white : const Color(0xFFF1F1F5))
+                ? VyseColors.pill(hovered, rest: const Color(0xFFF1F1F5), lit: Colors.white)
                 : danger
                 ? _danger.withValues(alpha: hovered ? .2 : .1)
-                : Colors.white.withValues(alpha: hovered ? .14 : .07),
+                : VyseColors.ink.withValues(alpha: hovered ? .14 : .07),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -445,8 +462,43 @@ class _SideItem extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
+  // with a D-pad, settings start on the tab that is showing, and Left from what it shows comes
+  // back to it (autofocusFallback). TV M3's list item, or M3's navigation drawer item.
+  // VyseTV's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => classicLook ? _vyse(context) : _m3(context);
+
+  Widget _m3(BuildContext context) {
+    final danger = tab == _Tab.danger;
+    final pad = EdgeInsets.only(bottom: 4, top: danger ? 14 : 0);
+    if (tvLook) {
+      return Padding(
+        padding: pad,
+        child: TvListItem(
+          headline: tab.label,
+          leading: Icon(tab.icon),
+          selected: selected,
+          dense: true,
+          autofocusFallback: selected,
+          content: danger ? _danger : (selected ? null : Theme.of(context).colorScheme.onSurfaceVariant),
+          onTap: onTap,
+        ),
+      );
+    }
+    return Padding(
+      padding: pad,
+      child: M3NavPill(
+        label: tab.label,
+        icon: Icon(tab.icon),
+        selected: selected,
+        autofocusFallback: selected,
+        color: danger ? Theme.of(context).colorScheme.error : null,
+        onTap: onTap,
+      ),
+    );
+  }
+
+  Widget _vyse(BuildContext context) {
     final danger = tab == _Tab.danger;
     final fg = danger ? _danger : (selected ? VyseColors.text : VyseColors.textDim);
     return Pressable(
@@ -460,7 +512,7 @@ class _SideItem extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(10),
-          color: selected ? (danger ? _danger.withValues(alpha: .12) : Colors.white.withValues(alpha: .08)) : Colors.white.withValues(alpha: hovered ? .04 : 0),
+          color: selected ? (danger ? _danger.withValues(alpha: .12) : VyseColors.ink.withValues(alpha: .08)) : VyseColors.ink.withValues(alpha: hovered ? .04 : 0),
         ),
         child: Row(
           children: [
@@ -527,7 +579,7 @@ class _StreamingModeNote extends StatelessWidget {
             on
                 ? "Videos play from VyseTV's own sources, so your addons and plugins aren't used for sources. To use them, turn Streaming mode off."
                 : 'When you play something, you pick a source from your addons and plugins.',
-            style: const TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.35),
+            style: TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.35),
           ),
         ],
       );
@@ -587,8 +639,11 @@ class _Section extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -.4)),
-        if (subtitle != null) ...[const SizedBox(height: 5), Text(subtitle!, style: const TextStyle(fontSize: 13, color: VyseColors.textDim))],
+        Text(title,
+            style: tvLook
+                ? Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)
+                : const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -.4)),
+        if (subtitle != null) ...[const SizedBox(height: 5), Text(subtitle!, style: TextStyle(fontSize: 13, color: VyseColors.textDim))],
         const SizedBox(height: 14),
         Container(
           decoration: BoxDecoration(
@@ -599,7 +654,7 @@ class _Section extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 22),
           child: Column(
             children: [
-              for (var i = 0; i < children.length; i++) ...[if (i > 0) const Divider(height: 1, thickness: 1, color: VyseColors.stroke), children[i]],
+              for (var i = 0; i < children.length; i++) ...[if (i > 0) Divider(height: 1, thickness: 1, color: VyseColors.stroke), children[i]],
             ],
           ),
         ),
@@ -638,7 +693,7 @@ class _Row extends StatelessWidget {
                   Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                   if (subtitleWidget != null || subtitle != null) ...[
                     const SizedBox(height: 4),
-                    subtitleWidget ?? Text(subtitle!, style: const TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.35)),
+                    subtitleWidget ?? Text(subtitle!, style: TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.35)),
                   ],
                 ],
               ),
@@ -664,17 +719,17 @@ class _Toggle extends StatelessWidget {
 }
 
 class _Switch extends StatelessWidget {
-  const _Switch({required this.value, required this.onChanged, this.color, this.thumb});
+  const _Switch({required this.value, required this.onChanged});
   final bool value;
   final ValueChanged<bool> onChanged;
 
-  /// The track and the knob while on, for a control that wears the Appearance theme. Left out:
-  /// Vyse's amber with a white knob.
-  final Color? color;
-  final Color? thumb;
-
+  // VyseTV's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => classicLook ? _vyse(context) : _m3(context);
+
+  Widget _m3(BuildContext context) => M3Switch(value: value, onChanged: onChanged);
+
+  Widget _vyse(BuildContext context) {
     final on = value;
     return Pressable(
       onTap: () => onChanged(!on),
@@ -687,12 +742,12 @@ class _Switch extends StatelessWidget {
         alignment: on ? Alignment.centerRight : Alignment.centerLeft,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(14),
-          color: on ? (color ?? VyseColors.accent) : Colors.white.withValues(alpha: hovered ? .2 : .12),
+          color: on ? VyseColors.accent : VyseColors.ink.withValues(alpha: hovered ? .2 : .12),
         ),
         child: Container(
           width: 22,
           height: 22,
-          decoration: BoxDecoration(color: on ? (thumb ?? Colors.white) : Colors.white, shape: BoxShape.circle),
+          decoration: BoxDecoration(color: on ? VyseColors.onAccent : Colors.white, shape: BoxShape.circle),
         ),
       ),
     );
@@ -720,10 +775,15 @@ class _Choice<T> extends StatelessWidget {
   final String Function(T) label;
   final ValueChanged<T> onChanged;
 
+  // VyseTV's own look (Settings > Appearance > Style); Material 3's, or the TV look's, in _m3
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => classicLook ? _vyse(context) : _m3(context);
+
+  Widget _m3(BuildContext context) => M3Segments<T>(value: value, options: options, label: label, onChanged: onChanged);
+
+  Widget _vyse(BuildContext context) => Container(
     padding: const EdgeInsets.all(4),
-    decoration: BoxDecoration(color: Colors.white.withValues(alpha: .05), borderRadius: BorderRadius.circular(10)),
+    decoration: BoxDecoration(color: VyseColors.ink.withValues(alpha: .05), borderRadius: BorderRadius.circular(10)),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -735,7 +795,7 @@ class _Choice<T> extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(7),
-                color: o == value ? Colors.white.withValues(alpha: .16) : Colors.white.withValues(alpha: hovered ? .06 : 0),
+                color: o == value ? VyseColors.ink.withValues(alpha: .16) : VyseColors.ink.withValues(alpha: hovered ? .06 : 0),
               ),
               child: Text(
                 label(o),
@@ -839,7 +899,7 @@ class _AccountTab extends StatelessWidget {
                 subtitleWidget: ValueListenableBuilder<String>(
                   valueListenable: AccountSync.status,
                   builder: (context, s, _) =>
-                      Text(s.isEmpty ? u.email : '${u.email}  ·  $s', style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim)),
+                      Text(s.isEmpty ? u.email : '${u.email}  ·  $s', style: TextStyle(fontSize: 12.5, color: VyseColors.textDim)),
                 ),
                 subtitle: u.email,
                 trailing: _SmallButton(label: 'Sign out', icon: Icons.logout_rounded, onTap: Account.signOut),
@@ -887,7 +947,7 @@ class _DiscordSection extends StatelessWidget {
             valueListenable: DiscordPresence.connected,
             builder: (context, linked, _) => Text(
               !on ? 'Off: nothing from VyseTV on your status' : (linked ? 'Connected to Discord' : 'Waiting for the Discord app'),
-              style: const TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.35),
+              style: TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.35),
             ),
           ),
           trailing: _Toggle(AppSettings.discord),
@@ -1035,7 +1095,7 @@ class _PartyTab extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'PREVIEW',
             style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .8, color: VyseColors.textDim),
           ),
@@ -1204,6 +1264,39 @@ class _AppearanceTab extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
+      _Section(title: 'Look', children: [
+        // VyseTV's own (navy, the theme glowing behind) or Solid (the theme colours everything)
+        ValueListenableBuilder<String>(
+          valueListenable: AppSettings.themeStyle,
+          builder: (context, style, _) => _Row(
+            title: 'Style',
+            subtitle: style == 'solid'
+                ? "Solid: the whole app in your theme's colours, no glow"
+                : 'VyseTV: deep navy, your theme in the accents and glowing behind the pages',
+            below: _Segmented<String>(
+              setting: AppSettings.themeStyle,
+              options: const ['glow', 'solid'],
+              label: (s) => s == 'solid' ? 'Solid' : 'VyseTV',
+            ),
+          ),
+        ),
+        // light or dark (a TV is always dark)
+        if (!PlatformDetector.isTV())
+          _Row(
+            title: 'Light or dark',
+            subtitle: 'Dark by default. System follows your device',
+            below: _Segmented<String>(
+              setting: AppSettings.themeMode,
+              options: const ['dark', 'light', 'system'],
+              label: (m) => switch (m) {
+                'light' => 'Light',
+                'system' => 'System',
+                _ => 'Dark',
+              },
+            ),
+          ),
+        const _ScaleRow(),
+      ]),
       Padding(
         padding: const EdgeInsets.only(bottom: 34),
         child: ValueListenableBuilder(
@@ -1399,9 +1492,10 @@ class _Navigation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: NavLayout.changes,
+    listenable: Listenable.merge([NavLayout.changes, AppSettings.phoneNav]),
     builder: (context, _) {
       final list = NavLayout.all;
+      final more = AppSettings.phoneNav.value == 'more';
       final shown = NavLayout.visible;
       final accent = accentOf(context);
       void move(int from, int to) {
@@ -1412,10 +1506,21 @@ class _Navigation extends StatelessWidget {
 
       return _Section(
         title: 'Navigation',
-        subtitle: 'The sections in the navbar, in order: top to bottom on the rail, left to right on a phone. '
+        subtitle: 'The sections in the navbar, in order: top to bottom on the rail; on a phone, ${more ? 'the first three in the bar and the rest under More' : 'left to right in a bar that slides'}. '
             'Drag a row or use the arrows to move it; switch one off to hide it. '
             'VyseTV opens on the first one showing, and Back returns to it. Profile and settings are always there.',
         children: [
+          // a phone's bar: every section sliding sideways, or the first few and More
+          if (!PlatformDetector.isTV())
+            _Row(
+              title: 'Phone navbar',
+              subtitle: more ? 'The first sections, and the rest behind More' : 'Every section, in a bar you slide sideways',
+              below: _Segmented<String>(
+                setting: AppSettings.phoneNav,
+                options: const ['slide', 'more'],
+                label: (v) => v == 'more' ? 'More button' : 'Sliding',
+              ),
+            ),
           ReorderableListView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
@@ -1490,7 +1595,7 @@ class _NavRow extends StatelessWidget {
     final phone = Layout.isPhone(context);
     final handle = ReorderableDragStartListener(
       index: index,
-      child: const MouseRegion(
+      child: MouseRegion(
         cursor: SystemMouseCursors.grab,
         child: Padding(
           padding: EdgeInsets.only(right: 10),
@@ -1506,7 +1611,7 @@ class _NavRow extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(9),
-        color: on ? accent.withValues(alpha: .16) : Colors.white.withValues(alpha: .06),
+        color: on ? accent.withValues(alpha: .16) : VyseColors.ink.withValues(alpha: .06),
       ),
       child: item.glyph != null
           ? Text(item.glyph!, style: TextStyle(fontSize: 16, height: 1, fontWeight: FontWeight.w700, color: tint))
@@ -1530,14 +1635,14 @@ class _NavRow extends StatelessWidget {
         const SizedBox(width: 8),
         Tooltip(
           message: locked ? 'At least one section stays on' : (on ? 'Hide this section' : 'Show this section'),
-          child: _Switch(value: on, color: accent, thumb: onAccentOf(context), onChanged: (v) => NavLayout.setOn(item, v)),
+          child: _Switch(value: on, onChanged: (v) => NavLayout.setOn(item, v)),
         ),
       ],
     );
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (index > 0) const Divider(height: 1, thickness: 1, color: VyseColors.stroke),
+        if (index > 0) Divider(height: 1, thickness: 1, color: VyseColors.stroke),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
           child: phone
@@ -1556,6 +1661,28 @@ class _NavRow extends StatelessWidget {
   }
 }
 
+/// Settings > Appearance > Interface size: the whole interface bigger or smaller, like a zoom
+/// (on this device only).
+class _ScaleRow extends StatelessWidget {
+  const _ScaleRow();
+
+  static const _sizes = [75, 85, 100, 115, 130, 150];
+
+  @override
+  Widget build(BuildContext context) => _Row(
+    title: 'Interface size',
+    subtitle: 'Everything bigger or smaller, on this device. Smaller fits more on the screen; bigger reads better from across the room',
+    below: SingleChildScrollView(
+      scrollDirection: Axis.horizontal, // six options don't fit a phone's width
+      child: _Segmented<int>(
+        setting: AppSettings.uiScale,
+        options: _sizes,
+        label: (s) => '$s%',
+      ),
+    ),
+  );
+}
+
 class _ThemeCard extends StatelessWidget {
   const _ThemeCard({required this.theme, required this.selected, required this.onTap});
   final AppTheme theme;
@@ -1572,10 +1699,11 @@ class _ThemeCard extends StatelessWidget {
         color: _card,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: selected ? theme.color : Colors.white.withValues(alpha: hovered ? .2 : .06),
+          color: selected ? (theme.id == 'vyse' && AppSettings.solidStyle ? Theme.of(context).colorScheme.primary : theme.swatch) : VyseColors.ink.withValues(alpha: hovered ? .2 : .06),
           width: selected ? 1.5 : 1,
         ),
-        boxShadow: selected ? [BoxShadow(color: theme.color.withValues(alpha: .25), blurRadius: 24, spreadRadius: -6)] : null,
+        // (the TV look: nothing blurred to draw at rest)
+        boxShadow: selected && !tvLook ? [BoxShadow(color: theme.swatch.withValues(alpha: .25), blurRadius: 24, spreadRadius: -6)] : null,
       ),
       child: Row(
         children: [
@@ -1584,10 +1712,10 @@ class _ThemeCard extends StatelessWidget {
             height: 46,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: SweepGradient(colors: [theme.color, theme.color.withValues(alpha: .35), VyseColors.bg, theme.color]),
-              border: Border.all(color: Colors.white.withValues(alpha: .15)),
+              gradient: SweepGradient(colors: [theme.swatch, theme.swatch.withValues(alpha: .35), VyseColors.bg, theme.swatch]),
+              border: Border.all(color: VyseColors.ink.withValues(alpha: .15)),
             ),
-            child: selected ? const Icon(Icons.check_rounded, size: 20, color: Colors.white) : null,
+            child: selected ? Icon(Icons.check_rounded, size: 20, color: theme.swatch.computeLuminance() > .5 ? Colors.black : Colors.white) : null,
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -1597,10 +1725,10 @@ class _ThemeCard extends StatelessWidget {
                 Text(theme.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 3),
                 Text(
-                  theme.blurb,
+                  theme.about,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim),
+                  style: TextStyle(fontSize: 12.5, color: VyseColors.textDim),
                 ),
               ],
             ),
@@ -1621,6 +1749,14 @@ class _PlaybackTab extends StatelessWidget {
         title: 'Player',
         children: [
           if (PlayerEngine.offered) const _EngineRow(),
+          // (a Samsung TV: what it can't play as it is goes through the converter in the app)
+          if (TizenTv.isTv)
+            _Row(
+              title: 'Convert films for the TV',
+              subtitle: "Film files play the way this TV plays best. Sound it can't play (DTS, TrueHD) becomes Dolby Digital. "
+                  'Off: files go to the TV as they are',
+              trailing: _Toggle(AppSettings.tvConverter),
+            ),
           const _RecentPlaybacksRow(),
           _Row(
             title: 'Streaming mode',
@@ -1705,7 +1841,7 @@ class _NetworkSection extends StatelessWidget {
                 const SizedBox(height: 12),
                 Text(
                   EncryptedDns.coverage(media3: PlayerEngine.isMedia3, tvPlayer: LinuxTv.isTv),
-                  style: const TextStyle(fontSize: 12.5, color: VyseColors.textFaint, height: 1.4),
+                  style: TextStyle(fontSize: 12.5, color: VyseColors.textFaint, height: 1.4),
                 ),
               ],
             ),
@@ -1770,7 +1906,7 @@ class _DnsAddressDialogState extends State<_DnsAddressDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             "Your DNS service's DNS-over-HTTPS address. An IP address alone becomes https://<that address>/dns-query.",
             style: TextStyle(color: VyseColors.textDim, height: 1.35),
           ),
@@ -1788,7 +1924,7 @@ class _DnsAddressDialogState extends State<_DnsAddressDialog> {
             style: const TextStyle(fontSize: 14),
             decoration: InputDecoration(
               hintText: 'https://dns.example.com/dns-query',
-              hintStyle: const TextStyle(color: VyseColors.textFaint, fontSize: 14),
+              hintStyle: TextStyle(color: VyseColors.textFaint, fontSize: 14),
               errorText: _error,
               errorMaxLines: 3,
             ),
@@ -1998,7 +2134,7 @@ class _SkipButtons extends StatelessWidget {
         subtitle: 'Which ones the player offers. A part you turn off just plays',
         below: Container(
           padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(color: Colors.white.withValues(alpha: .05), borderRadius: BorderRadius.circular(10)),
+          decoration: BoxDecoration(color: VyseColors.ink.withValues(alpha: .05), borderRadius: BorderRadius.circular(10)),
           child: Wrap(spacing: 2, runSpacing: 2, children: [
             for (final k in SegmentKind.values)
               Pressable(
@@ -2011,7 +2147,7 @@ class _SkipButtons extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(7),
-                      color: on ? Colors.white.withValues(alpha: .16) : Colors.white.withValues(alpha: hovered ? .06 : 0),
+                      color: on ? VyseColors.ink.withValues(alpha: .16) : VyseColors.ink.withValues(alpha: hovered ? .06 : 0),
                     ),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       Icon(on ? Icons.check_rounded : Icons.close_rounded, size: 15, color: on ? VyseColors.accent : VyseColors.textFaint),
@@ -2133,7 +2269,7 @@ class _StepRow extends StatelessWidget {
     final phone = Layout.isPhone(context);
     final handle = ReorderableDragStartListener(
       index: index,
-      child: const MouseRegion(
+      child: MouseRegion(
         cursor: SystemMouseCursors.grab,
         child: Padding(
           padding: EdgeInsets.only(right: 10),
@@ -2146,7 +2282,7 @@ class _StepRow extends StatelessWidget {
       height: 34,
       alignment: Alignment.center,
       decoration: BoxDecoration(borderRadius: BorderRadius.circular(9), color: VyseColors.accent.withValues(alpha: .16)),
-      child: Text('${index + 1}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: VyseColors.accent)),
+      child: Text('${index + 1}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: VyseColors.accent)),
     );
     final picks = Wrap(
       spacing: 8,
@@ -2186,7 +2322,7 @@ class _StepRow extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (index > 0) const Divider(height: 1, thickness: 1, color: VyseColors.stroke),
+        if (index > 0) Divider(height: 1, thickness: 1, color: VyseColors.stroke),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 14),
           child: phone
@@ -2229,7 +2365,7 @@ class _StepPick extends StatelessWidget {
     child: Container(
       padding: const EdgeInsets.fromLTRB(14, 9, 8, 9),
       decoration: BoxDecoration(
-        color: value == null ? Colors.white.withValues(alpha: .06) : VyseColors.accent.withValues(alpha: .16),
+        color: value == null ? VyseColors.ink.withValues(alpha: .06) : VyseColors.accent.withValues(alpha: .16),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
@@ -2240,7 +2376,7 @@ class _StepPick extends StatelessWidget {
             style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: value == null ? VyseColors.textDim : VyseColors.text),
           ),
           const SizedBox(width: 4),
-          const Icon(Icons.expand_more_rounded, size: 18, color: VyseColors.textDim),
+          Icon(Icons.expand_more_rounded, size: 18, color: VyseColors.textDim),
         ],
       ),
     ),
@@ -2276,13 +2412,13 @@ class _SubtitlesTab extends StatelessWidget {
                 itemBuilder: (_) => [for (final l in subtitleLanguages) PopupMenuItem(value: l, height: 38, child: Text(l))],
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
-                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: .07), borderRadius: BorderRadius.circular(10)),
+                  decoration: BoxDecoration(color: VyseColors.ink.withValues(alpha: .07), borderRadius: BorderRadius.circular(10)),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(lang, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
                       const SizedBox(width: 6),
-                      const Icon(Icons.expand_more_rounded, size: 18, color: VyseColors.textDim),
+                      Icon(Icons.expand_more_rounded, size: 18, color: VyseColors.textDim),
                     ],
                   ),
                 ),
@@ -2475,7 +2611,7 @@ class _Swatches extends StatelessWidget {
                 color: Color(c),
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: c == value ? VyseColors.accent : Colors.white.withValues(alpha: hovered ? .5 : .14),
+                  color: c == value ? VyseColors.accent : VyseColors.ink.withValues(alpha: hovered ? .5 : .14),
                   width: c == value ? 3 : 1.5,
                 ),
               ),
@@ -2601,7 +2737,7 @@ class _FontButton extends StatelessWidget {
         builder: (context, hovered, _) => Container(
           constraints: const BoxConstraints(maxWidth: 240),
           padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
-          decoration: BoxDecoration(color: Colors.white.withValues(alpha: hovered ? .11 : .07), borderRadius: BorderRadius.circular(10)),
+          decoration: BoxDecoration(color: VyseColors.ink.withValues(alpha: hovered ? .11 : .07), borderRadius: BorderRadius.circular(10)),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -2614,7 +2750,7 @@ class _FontButton extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              const Icon(Icons.expand_more_rounded, size: 18, color: VyseColors.textDim),
+              Icon(Icons.expand_more_rounded, size: 18, color: VyseColors.textDim),
             ],
           ),
         ),
@@ -2651,7 +2787,7 @@ class _FontDialogState extends State<_FontDialog> {
     final current = SubtitleStyle.family;
     return Dialog(
       backgroundColor: VyseColors.surfaceHi,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: VyseColors.stroke)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: VyseColors.stroke)),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460, maxHeight: 560),
         child: Padding(
@@ -2672,7 +2808,7 @@ class _FontDialogState extends State<_FontDialog> {
                   prefixIcon: const Icon(Icons.search_rounded, size: 18),
                   suffixIcon: withVoiceSearch(null, controller: _search, onHeard: (_) => setState(() {}), prompt: 'Search fonts'), // (a TV only)
                   filled: true,
-                  fillColor: Colors.white.withValues(alpha: .06),
+                  fillColor: VyseColors.ink.withValues(alpha: .06),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
                 ),
               ),
@@ -2694,7 +2830,7 @@ class _FontDialogState extends State<_FontDialog> {
                           builder: (context, hovered, _) => Container(
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
                             decoration: BoxDecoration(
-                              color: on ? VyseColors.accent.withValues(alpha: .14) : Colors.white.withValues(alpha: hovered ? .06 : 0),
+                              color: on ? VyseColors.accent.withValues(alpha: .14) : VyseColors.ink.withValues(alpha: hovered ? .06 : 0),
                               borderRadius: BorderRadius.circular(9),
                             ),
                             child: Row(
@@ -2707,7 +2843,7 @@ class _FontDialogState extends State<_FontDialog> {
                                     style: TextStyle(fontFamily: f.preview, fontSize: 15, fontWeight: on ? FontWeight.w700 : FontWeight.w500),
                                   ),
                                 ),
-                                if (on) const Icon(Icons.check_rounded, size: 18, color: VyseColors.accent),
+                                if (on) Icon(Icons.check_rounded, size: 18, color: VyseColors.accent),
                               ],
                             ),
                           ),
@@ -2738,7 +2874,7 @@ class _RoundIcon extends StatelessWidget {
       height: 36,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: Colors.white.withValues(alpha: onTap == null ? .03 : (hovered ? .16 : .08)),
+        color: VyseColors.ink.withValues(alpha: onTap == null ? .03 : (hovered ? .16 : .08)),
       ),
       child: Icon(icon, size: 18, color: onTap == null ? VyseColors.textFaint : VyseColors.text),
     ),
@@ -2763,7 +2899,7 @@ class _AboutTab extends StatelessWidget {
                 title: 'Version',
                 trailing: Text(
                   up.current.isEmpty ? '…' : up.current,
-                  style: const TextStyle(fontWeight: FontWeight.w700, color: VyseColors.textDim),
+                  style: TextStyle(fontWeight: FontWeight.w700, color: VyseColors.textDim),
                 ),
               ),
               _Row(
@@ -2820,7 +2956,7 @@ class _DangerTab extends StatelessWidget {
           backgroundColor: VyseColors.surface,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-          content: Text(body, style: const TextStyle(color: VyseColors.textDim)),
+          content: Text(body, style: TextStyle(color: VyseColors.textDim)),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
             TextButton(
@@ -2968,7 +3104,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             "Your profile, friends, messages and everything synced to your account are deleted from the server. What's saved on this device stays.",
             style: TextStyle(color: VyseColors.textDim, height: 1.35),
           ),
@@ -2983,7 +3119,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
             cursorColor: VyseColors.accent,
             decoration: InputDecoration(
               hintText: 'Your password',
-              hintStyle: const TextStyle(color: VyseColors.textFaint, fontSize: 14),
+              hintStyle: TextStyle(color: VyseColors.textFaint, fontSize: 14),
               errorText: _error,
             ),
           ),
@@ -3077,14 +3213,14 @@ class _AddonsTabState extends State<_AddonsTab> {
                         style: const TextStyle(fontSize: 14),
                         decoration: InputDecoration(
                           hintText: 'https://…/manifest.json,  stremio://…  or a repo.json',
-                          hintStyle: const TextStyle(color: VyseColors.textFaint),
+                          hintStyle: TextStyle(color: VyseColors.textFaint),
                           isDense: true,
                           filled: true,
-                          fillColor: Colors.white.withValues(alpha: .05),
+                          fillColor: VyseColors.ink.withValues(alpha: .05),
                           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-                          prefixIcon: const Icon(Icons.link_rounded, size: 18, color: VyseColors.textDim),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: VyseColors.stroke)),
-                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: VyseColors.stroke)),
+                          prefixIcon: Icon(Icons.link_rounded, size: 18, color: VyseColors.textDim),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: VyseColors.stroke)),
+                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: VyseColors.stroke)),
                           focusedBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(10),
                             borderSide: BorderSide(color: VyseColors.accent.withValues(alpha: .7)),
@@ -3106,7 +3242,7 @@ class _AddonsTabState extends State<_AddonsTab> {
                         ? const SizedBox.shrink()
                         : Padding(
                             padding: const EdgeInsets.only(top: 10),
-                            child: Text('Downloading its plugins: ${i.done} of ${i.total}', style: const TextStyle(fontSize: 13, color: VyseColors.textDim)),
+                            child: Text('Downloading its plugins: ${i.done} of ${i.total}', style: TextStyle(fontSize: 13, color: VyseColors.textDim)),
                           ),
                   ),
                 if (_message != null) ...[
@@ -3152,7 +3288,7 @@ class _AddonsTabState extends State<_AddonsTab> {
               ? null
               : 'Home rows and sources follow this order. Torrent results play with P2P streaming (Playback) or your debrid service (Debrid).',
           children: list.isEmpty
-              ? const [
+              ? [
                   Padding(
                     padding: EdgeInsets.symmetric(vertical: 22),
                     child: Text('No addons yet. Paste one above.', style: TextStyle(fontSize: 13.5, color: VyseColors.textDim)),
@@ -3263,7 +3399,7 @@ class _TmdbKeyDialogState extends State<_TmdbKeyDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'Sign in at themoviedb.org, open Settings > API, and copy your API key or your API Read Access Token.',
             style: TextStyle(color: VyseColors.textDim, height: 1.35),
           ),
@@ -3280,7 +3416,7 @@ class _TmdbKeyDialogState extends State<_TmdbKeyDialog> {
             style: const TextStyle(fontSize: 14),
             decoration: InputDecoration(
               hintText: 'Paste your API key or API Read Access Token',
-              hintStyle: const TextStyle(color: VyseColors.textFaint, fontSize: 14),
+              hintStyle: TextStyle(color: VyseColors.textFaint, fontSize: 14),
               errorText: _error,
               errorMaxLines: 3,
             ),
@@ -3385,7 +3521,7 @@ class _AddonListsState extends State<_AddonLists> {
               if (snap.hasError) {
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: 20),
-                  child: Text("Couldn't load this list from ${picked.$1.name}.", style: const TextStyle(fontSize: 13.5, color: VyseColors.textDim)),
+                  child: Text("Couldn't load this list from ${picked.$1.name}.", style: TextStyle(fontSize: 13.5, color: VyseColors.textDim)),
                 );
               }
               final found = snap.data;
@@ -3396,7 +3532,7 @@ class _AddonListsState extends State<_AddonLists> {
                 );
               }
               if (found.isEmpty) {
-                return const Padding(
+                return Padding(
                   padding: EdgeInsets.symmetric(vertical: 20),
                   child: Text('This list is empty.', style: TextStyle(fontSize: 13.5, color: VyseColors.textDim)),
                 );
@@ -3405,7 +3541,7 @@ class _AddonListsState extends State<_AddonLists> {
               return Column(
                 children: [
                   for (final (i, a) in shown.indexed) ...[
-                    if (i > 0) const Divider(height: 1, thickness: 1, color: VyseColors.stroke),
+                    if (i > 0) Divider(height: 1, thickness: 1, color: VyseColors.stroke),
                     _ListedAddon(
                       addon: a,
                       installed: has(a),
@@ -3415,7 +3551,7 @@ class _AddonListsState extends State<_AddonLists> {
                     ),
                   ],
                   if (shown.length < found.length) ...[
-                    const Divider(height: 1, thickness: 1, color: VyseColors.stroke),
+                    Divider(height: 1, thickness: 1, color: VyseColors.stroke),
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       child: Align(
@@ -3475,7 +3611,7 @@ class _ListedAddon extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(a.name, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
-            if (a.version.isNotEmpty) Text('v${a.version}', style: const TextStyle(fontSize: 12, color: VyseColors.textFaint)),
+            if (a.version.isNotEmpty) Text('v${a.version}', style: TextStyle(fontSize: 12, color: VyseColors.textFaint)),
             if (a.catalogs.isNotEmpty) const _Kind('Catalogs', Icons.view_carousel_outlined),
             if (a.meta) const _Kind('Details', Icons.info_outline_rounded),
             if (a.streams) const _Kind('Sources', Icons.play_circle_outline_rounded),
@@ -3484,7 +3620,7 @@ class _ListedAddon extends StatelessWidget {
         ),
         if (a.description.isNotEmpty) ...[
           const SizedBox(height: 5),
-          Text(a.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.35)),
+          Text(a.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.35)),
         ],
         if (error != null) ...[
           const SizedBox(height: 6),
@@ -3522,7 +3658,7 @@ Future<void> _showPluginLog(BuildContext context) => showDialog<void>(
       child: ValueListenableBuilder<List<String>>(
         valueListenable: PluginLog.lines,
         builder: (context, lines, _) => lines.isEmpty
-            ? const Center(
+            ? Center(
                 child: Text('Nothing yet. Plugins write here when they look for a title.', textAlign: TextAlign.center, style: TextStyle(color: VyseColors.textDim)),
               )
             : ListView(
@@ -3531,7 +3667,7 @@ Future<void> _showPluginLog(BuildContext context) => showDialog<void>(
                   for (final l in lines.reversed)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Text(l, style: const TextStyle(fontSize: 12, height: 1.35, fontFamily: 'monospace', color: VyseColors.textDim)),
+                      child: Text(l, style: TextStyle(fontSize: 12, height: 1.35, fontFamily: 'monospace', color: VyseColors.textDim)),
                     ),
                 ],
               ),
@@ -3602,7 +3738,7 @@ class _PluginCatalogListState extends State<_PluginCatalogList> {
     builder: (context, snap) {
       if (snap.hasError) {
         return Center(
-          child: Text("Couldn't read its plugins: ${snap.error}", textAlign: TextAlign.center, style: const TextStyle(color: VyseColors.textDim)),
+          child: Text("Couldn't read its plugins: ${snap.error}", textAlign: TextAlign.center, style: TextStyle(color: VyseColors.textDim)),
         );
       }
       final info = snap.data;
@@ -3617,7 +3753,7 @@ class _PluginCatalogListState extends State<_PluginCatalogList> {
                 const SizedBox(height: 14),
                 Text(
                   i == null || i.total == 0 ? 'Reading its plugins…' : 'Reading its plugins: ${i.done} of ${i.total}',
-                  style: const TextStyle(fontSize: 13, color: VyseColors.textDim),
+                  style: TextStyle(fontSize: 13, color: VyseColors.textDim),
                 ),
               ],
             ),
@@ -3626,7 +3762,7 @@ class _PluginCatalogListState extends State<_PluginCatalogList> {
       }
       final listing = [for (final p in info.plugins) if (p.catalogs.isNotEmpty) p];
       if (listing.isEmpty) {
-        return const Center(
+        return Center(
           child: Text(
             "None of its plugins lists titles to browse. They still find sources for what you play.",
             textAlign: TextAlign.center,
@@ -3637,7 +3773,7 @@ class _PluginCatalogListState extends State<_PluginCatalogList> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             "Turned on, a plugin's catalogs show on Home, Discover and search, and its titles open on their own pages. A comic plugin's show in Manga.",
             style: TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.35),
           ),
@@ -3690,7 +3826,7 @@ class _PluginBrowseRow extends StatelessWidget {
                   Text(PluginCatalogs.plainName(plugin.name), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
                   if (what.isNotEmpty) ...[
                     const SizedBox(height: 3),
-                    Text(what, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.3)),
+                    Text(what, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.3)),
                   ],
                 ],
               ),
@@ -3759,7 +3895,7 @@ class _AddonCatalogListState extends State<_AddonCatalogList> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           'Turned off, a catalog leaves Home and Discover, and the next one takes its place. Search still asks it.',
           style: TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.35),
         ),
@@ -3811,7 +3947,7 @@ class _CatalogSwitchRow extends StatelessWidget {
                 Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
                 if (what.isNotEmpty) ...[
                   const SizedBox(height: 3),
-                  Text(what, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.3)),
+                  Text(what, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.3)),
                 ],
               ],
             ),
@@ -3881,7 +4017,7 @@ class _AddonRow extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(a.name, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: a.enabled ? VyseColors.text : VyseColors.textDim)),
-            if (a.version.isNotEmpty) Text('v${a.version}', style: const TextStyle(fontSize: 12, color: VyseColors.textFaint)),
+            if (a.version.isNotEmpty) Text('v${a.version}', style: TextStyle(fontSize: 12, color: VyseColors.textFaint)),
             if (a.builtIn) const _Kind('Built in', Icons.verified_outlined),
             if (a.plugins) const _Kind('Plugins', Icons.code_rounded),
             if (a.catalogs.isNotEmpty || a.manifestUrl == Addon.tmdb.manifestUrl) const _Kind('Catalogs', Icons.view_carousel_outlined),
@@ -3892,7 +4028,7 @@ class _AddonRow extends StatelessWidget {
         ),
         if (a.description.isNotEmpty) ...[
           const SizedBox(height: 5),
-          Text(a.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.35)),
+          Text(a.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.35)),
         ],
         // built-in Usenet: what it still needs before it can search
         if (usenet) _UsenetAddonNote(on: a.enabled),
@@ -3951,13 +4087,13 @@ class _Kind extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.fromLTRB(7, 3, 9, 3),
-    decoration: BoxDecoration(color: Colors.white.withValues(alpha: .07), borderRadius: BorderRadius.circular(20)),
+    decoration: BoxDecoration(color: VyseColors.ink.withValues(alpha: .07), borderRadius: BorderRadius.circular(20)),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(icon, size: 12, color: VyseColors.textDim),
         const SizedBox(width: 4),
-        Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: VyseColors.textDim)),
+        Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: VyseColors.textDim)),
       ],
     ),
   );
@@ -3980,7 +4116,7 @@ class _IconAction extends StatelessWidget {
         height: 34,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(9),
-          color: onTap != null && hovered ? (danger ? _danger.withValues(alpha: .14) : Colors.white.withValues(alpha: .08)) : Colors.transparent,
+          color: onTap != null && hovered ? (danger ? _danger.withValues(alpha: .14) : VyseColors.ink.withValues(alpha: .08)) : Colors.transparent,
         ),
         child: Icon(
           icon,
@@ -4199,7 +4335,7 @@ class _FebBoxTokenDialogState extends State<_FebBoxTokenDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'Sign in at febbox.com in a browser, then copy the value of its "ui" cookie and paste it here.',
             style: TextStyle(color: VyseColors.textDim, height: 1.35),
           ),
@@ -4216,7 +4352,7 @@ class _FebBoxTokenDialogState extends State<_FebBoxTokenDialog> {
             style: const TextStyle(fontSize: 14),
             decoration: InputDecoration(
               hintText: 'Paste your FebBox UI token',
-              hintStyle: const TextStyle(color: VyseColors.textFaint, fontSize: 14),
+              hintStyle: TextStyle(color: VyseColors.textFaint, fontSize: 14),
               errorText: _error,
               errorMaxLines: 3,
             ),
@@ -4259,7 +4395,7 @@ class _SourceRow extends StatelessWidget {
     final phone = Layout.isPhone(context);
     final handle = ReorderableDragStartListener(
       index: index,
-      child: const MouseRegion(
+      child: MouseRegion(
         cursor: SystemMouseCursors.grab,
         child: Padding(
           padding: EdgeInsets.only(right: 10),
@@ -4274,7 +4410,7 @@ class _SourceRow extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(9),
-        color: on ? VyseColors.accent.withValues(alpha: .16) : Colors.white.withValues(alpha: .06),
+        color: on ? VyseColors.accent.withValues(alpha: .16) : VyseColors.ink.withValues(alpha: .06),
       ),
       child: Text(
         '${index + 1}',
@@ -4297,7 +4433,7 @@ class _SourceRow extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 4),
-        Text(s.note, style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.35)),
+        Text(s.note, style: TextStyle(fontSize: 12.5, color: VyseColors.textDim, height: 1.35)),
       ],
     );
     final controls = Row(
@@ -4315,7 +4451,7 @@ class _SourceRow extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (index > 0) const Divider(height: 1, thickness: 1, color: VyseColors.stroke),
+        if (index > 0) Divider(height: 1, thickness: 1, color: VyseColors.stroke),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 14),
           child: phone
@@ -4447,7 +4583,7 @@ class _DebridTabState extends State<_DebridTab> {
                             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(10),
-                              color: on ? Colors.white.withValues(alpha: .16) : Colors.white.withValues(alpha: hovered ? .08 : .04),
+                              color: on ? VyseColors.ink.withValues(alpha: .16) : VyseColors.ink.withValues(alpha: hovered ? .08 : .04),
                               border: Border.all(color: on ? VyseColors.accent.withValues(alpha: .6) : VyseColors.stroke),
                             ),
                             child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -4487,12 +4623,12 @@ class _DebridTabState extends State<_DebridTab> {
                               style: const TextStyle(fontSize: 14),
                               decoration: InputDecoration(
                                 hintText: 'Paste your ${p.label} API key',
-                                hintStyle: const TextStyle(color: VyseColors.textFaint),
+                                hintStyle: TextStyle(color: VyseColors.textFaint),
                                 isDense: true,
                                 filled: true,
-                                fillColor: Colors.white.withValues(alpha: .05),
+                                fillColor: VyseColors.ink.withValues(alpha: .05),
                                 contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-                                prefixIcon: const Icon(Icons.key_rounded, size: 18, color: VyseColors.textDim),
+                                prefixIcon: Icon(Icons.key_rounded, size: 18, color: VyseColors.textDim),
                                 suffixIcon: IconButton(
                                   tooltip: _show ? 'Hide' : 'Show',
                                   iconSize: 18,
@@ -4500,8 +4636,8 @@ class _DebridTabState extends State<_DebridTab> {
                                   onPressed: () => setState(() => _show = !_show),
                                   icon: Icon(_show ? Icons.visibility_off_rounded : Icons.visibility_rounded),
                                 ),
-                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: VyseColors.stroke)),
-                                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: VyseColors.stroke)),
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: VyseColors.stroke)),
+                                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: VyseColors.stroke)),
                                 focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: VyseColors.accent.withValues(alpha: .7))),
                               ),
                             ),
@@ -4531,7 +4667,7 @@ class _DebridTabState extends State<_DebridTab> {
                           Row(mainAxisSize: MainAxisSize.min, children: [
                             const Icon(Icons.verified_rounded, size: 16, color: Color(0xFF3DDC97)),
                             const SizedBox(width: 6),
-                            Text(_account!, style: const TextStyle(fontSize: 13, color: VyseColors.textDim)),
+                            Text(_account!, style: TextStyle(fontSize: 13, color: VyseColors.textDim)),
                           ]),
                       ]),
                       if (_message != null) ...[

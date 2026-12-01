@@ -169,7 +169,7 @@ class _SubtitleSyncPanelState extends State<SubtitleSyncPanel> {
         _flash ?? (cues.isEmpty ? 'Pick a subtitle first, then line it up here.' : 'Play, listen, then tap the line you just heard.'),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(fontSize: size, color: _flash == null ? VyseColors.textDim : VyseColors.accent),
+        style: TextStyle(fontSize: size, color: _flash == null ? VyseDark.textDim : VyseColors.accent),
       ),
     ),
   );
@@ -198,7 +198,7 @@ class _SubtitleSyncPanelState extends State<SubtitleSyncPanel> {
         if (total)
           TextSpan(
             text: '  /  ${_stamp(widget.duration.value.inMilliseconds / 1000).split('.').first}',
-            style: const TextStyle(fontSize: 12.5, color: VyseColors.textFaint),
+            style: const TextStyle(fontSize: 12.5, color: VyseDark.textFaint),
           ),
       ]),
       maxLines: 1,
@@ -213,7 +213,7 @@ class _SubtitleSyncPanelState extends State<SubtitleSyncPanel> {
       TextStyle(
         fontSize: 15,
         fontWeight: FontWeight.w800,
-        color: widget.offset == 0 ? VyseColors.text : VyseColors.accent,
+        color: widget.offset == 0 ? VyseDark.text : VyseColors.accent,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
     ),
@@ -234,8 +234,8 @@ class _SubtitleSyncPanelState extends State<SubtitleSyncPanel> {
     decoration: InputDecoration(
       isDense: true,
       hintText: 'Find a line',
-      hintStyle: const TextStyle(fontSize: 13.5, color: VyseColors.textFaint),
-      prefixIcon: const Icon(Icons.search_rounded, size: 19, color: VyseColors.textFaint),
+      hintStyle: const TextStyle(fontSize: 13.5, color: VyseDark.textFaint),
+      prefixIcon: const Icon(Icons.search_rounded, size: 19, color: VyseDark.textFaint),
       contentPadding: const EdgeInsets.symmetric(vertical: 11),
       filled: true,
       fillColor: Colors.white.withValues(alpha: .06),
@@ -250,12 +250,12 @@ class _SubtitleSyncPanelState extends State<SubtitleSyncPanel> {
             child: Text(
               'Turn on a subtitle from the Subtitles tab and its lines show up here.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: VyseColors.textFaint, height: 1.4),
+              style: TextStyle(color: VyseDark.textFaint, height: 1.4),
             ),
           ),
         )
       : shown.isEmpty
-      ? const Center(child: Text('No line matches that', style: TextStyle(color: VyseColors.textFaint)))
+      ? const Center(child: Text('No line matches that', style: TextStyle(color: VyseDark.textFaint)))
       : ListView.builder(
           controller: _scroll,
           itemExtent: _rowExtent,
@@ -328,7 +328,7 @@ class _SubtitleSyncPanelState extends State<SubtitleSyncPanel> {
   List<Widget> _roomy(List<SyncCue> cues, List<int> shown) => [
     // Header
     Row(children: [
-      const Icon(Icons.subtitles_outlined, size: 26, color: VyseColors.accent),
+      Icon(Icons.subtitles_outlined, size: 26, color: VyseColors.accent),
       const SizedBox(width: 12),
       const Expanded(
         child: Text('Subtitle sync', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -.3)),
@@ -351,7 +351,7 @@ class _SubtitleSyncPanelState extends State<SubtitleSyncPanel> {
     const SizedBox(height: 16),
     // Offset
     Row(children: [
-      const Text('OFFSET', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.3, color: VyseColors.textFaint)),
+      const Text('OFFSET', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.3, color: VyseDark.textFaint)),
       const SizedBox(width: 10),
       _offsetValue(),
       const Spacer(),
@@ -374,11 +374,11 @@ class _SubtitleSyncPanelState extends State<SubtitleSyncPanel> {
             color: _follow ? VyseColors.accent.withValues(alpha: .16) : Colors.white.withValues(alpha: hovered ? .1 : .06),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.my_location_rounded, size: 16, color: _follow ? VyseColors.accent : VyseColors.textDim),
+            Icon(Icons.my_location_rounded, size: 16, color: _follow ? VyseColors.accent : VyseDark.textDim),
             const SizedBox(width: 6),
             Text(
               'Follow',
-              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _follow ? VyseColors.accent : VyseColors.textDim),
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _follow ? VyseColors.accent : VyseDark.textDim),
             ),
           ]),
         ),
@@ -463,7 +463,7 @@ class _CueRow extends StatelessWidget {
     onTap: onSync,
     builder: (context, hovered, pressed) {
       final sound = cue.text.startsWith('[');
-      final color = active || hovered ? VyseColors.text : (past ? const Color(0xFF6E7389) : const Color(0xFF8B90A3));
+      final color = active || hovered ? VyseDark.text : (past ? const Color(0xFF6E7389) : const Color(0xFF8B90A3));
       return AnimatedContainer(
         duration: const Duration(milliseconds: 260),
         curve: Curves.easeOutCubic,
@@ -487,7 +487,7 @@ class _CueRow extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
-                  color: active ? VyseColors.accent : VyseColors.textFaint,
+                  color: active ? VyseColors.accent : VyseDark.textFaint,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
@@ -514,7 +514,7 @@ class _CueRow extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w600,
-                  color: active ? VyseColors.accent : VyseColors.textFaint,
+                  color: active ? VyseColors.accent : VyseDark.textFaint,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
@@ -586,7 +586,7 @@ class _RoundBtn extends StatelessWidget {
           shape: BoxShape.circle,
           color: on ? VyseColors.accent.withValues(alpha: .18) : Colors.white.withValues(alpha: hovered ? .12 : .05),
         ),
-        child: Icon(icon, size: size * .525, color: on ? VyseColors.accent : VyseColors.text),
+        child: Icon(icon, size: size * .525, color: on ? VyseColors.accent : VyseDark.text),
       ),
     ),
   );
@@ -614,7 +614,7 @@ class _Nudge extends StatelessWidget {
           style: TextStyle(
             fontSize: 11.5,
             fontWeight: FontWeight.w700,
-            color: onTap == null ? VyseColors.textFaint : VyseColors.text,
+            color: onTap == null ? VyseDark.textFaint : VyseDark.text,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),

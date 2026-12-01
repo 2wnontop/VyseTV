@@ -684,7 +684,7 @@ class MenuRow extends StatelessWidget {
                     alignment: Alignment.centerRight,
                     child: chevron
                         ? Icon(Icons.chevron_right_rounded, size: 21, color: selected ? VyseColors.accent : MenuInk.faint)
-                        : (live ? const LiveBars() : const Icon(Icons.check_rounded, size: 19, color: VyseColors.accent)),
+                        : (live ? const LiveBars() : Icon(Icons.check_rounded, size: 19, color: VyseColors.accent)),
                   ),
                 ),
             ],
@@ -697,8 +697,10 @@ class MenuRow extends StatelessWidget {
 
 /// Three bars that move: this one is playing.
 class LiveBars extends StatefulWidget {
-  const LiveBars({super.key, this.color = VyseColors.accent, this.height = 14});
-  final Color color;
+  const LiveBars({super.key, this.color, this.height = 14});
+
+  /// The theme's accent unless given.
+  final Color? color;
   final double height;
 
   @override
@@ -716,7 +718,7 @@ class _LiveBarsState extends State<LiveBars> with SingleTickerProviderStateMixin
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
-    child: CustomPaint(size: Size(widget.height * 1.1, widget.height), painter: _Bars(_t, widget.color)),
+    child: CustomPaint(size: Size(widget.height * 1.1, widget.height), painter: _Bars(_t, widget.color ?? VyseColors.accent)),
   );
 }
 
@@ -784,7 +786,7 @@ class _Onward extends StatelessWidget {
               offset: Offset(hovered ? .16 : 0, 0),
               duration: const Duration(milliseconds: 220),
               curve: MenuInk.ease,
-              child: const Icon(Icons.arrow_forward_rounded, size: 19, color: VyseColors.accent),
+              child: Icon(Icons.arrow_forward_rounded, size: 19, color: VyseColors.accent),
             ),
           ],
         ),

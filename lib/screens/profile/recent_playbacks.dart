@@ -98,17 +98,17 @@ class _Entry extends StatelessWidget {
                   // (on a narrow phone the time has a line of its own, under the rest)
                   if (narrow && ago.isNotEmpty) ...[
                     const SizedBox(height: 1),
-                    Text(ago, maxLines: 1, softWrap: false, style: const TextStyle(fontSize: 12, color: VyseColors.textFaint)),
+                    Text(ago, maxLines: 1, softWrap: false, style: TextStyle(fontSize: 12, color: VyseColors.textFaint)),
                   ],
                 ],
               ),
             ),
             if (!narrow && ago.isNotEmpty) ...[
               const SizedBox(width: 12),
-              Text(ago, maxLines: 1, softWrap: false, style: const TextStyle(fontSize: 12.5, color: VyseColors.textFaint)),
+              Text(ago, maxLines: 1, softWrap: false, style: TextStyle(fontSize: 12.5, color: VyseColors.textFaint)),
             ],
             const SizedBox(width: 6),
-            const Icon(Icons.chevron_right_rounded, size: 20, color: VyseColors.textFaint),
+            Icon(Icons.chevron_right_rounded, size: 20, color: VyseColors.textFaint),
           ],
         ),
       ),

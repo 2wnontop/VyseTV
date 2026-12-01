@@ -105,7 +105,7 @@ class _AudiobookPlayerPageState extends State<AudiobookPlayerPage> {
         focusNode: _picture.node,
         autofocus: true,
         child: Scaffold(
-          backgroundColor: VyseColors.bg,
+          backgroundColor: VyseDark.bg,
           body: ListenableBuilder(
             listenable: _p,
             builder: (context, _) {
@@ -143,7 +143,7 @@ class _AudiobookPlayerPageState extends State<AudiobookPlayerPage> {
                   _p.error ?? [_p.currentChapter?.title ?? '', '${_p.chapter + 1} of ${_p.chapters.length}'].join('  ·  '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 13, color: _p.error != null ? VyseColors.accentHot : VyseColors.textDim),
+                  style: TextStyle(fontSize: 13, color: _p.error != null ? VyseColors.alert : VyseDark.textDim),
                 ),
                 const SizedBox(height: 16),
                 SeekBar(position: _p.position, duration: _p.duration, onSeek: _p.seek),
@@ -168,7 +168,7 @@ class _AudiobookPlayerPageState extends State<AudiobookPlayerPage> {
                   child: Stack(fit: StackFit.expand, children: [
                     // Lean (a TV): the cover as a wash of its colours in one draw, not blurred live (ArtWash)
                     if (Lean.on)
-                      ArtWash(url: b.coverImage, sigma: 70, filter: ArtWash.veil(VyseColors.bg.withValues(alpha: .5)))
+                      ArtWash(url: b.coverImage, sigma: 70, filter: ArtWash.veil(VyseDark.bg.withValues(alpha: .5)))
                     else
                       ImageFiltered(
                         imageFilter: ImageFilter.blur(sigmaX: 70, sigmaY: 70),
@@ -179,7 +179,7 @@ class _AudiobookPlayerPageState extends State<AudiobookPlayerPage> {
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          colors: [Color(0x9907080F), Color(0xE607080F)],
+                          colors: [Color(0x99121212), Color(0xE6121212)],
                         ),
                       ),
                     ),
@@ -196,7 +196,7 @@ class _AudiobookPlayerPageState extends State<AudiobookPlayerPage> {
                           GlassIconButton(icon: Icons.keyboard_arrow_down_rounded, label: 'Close (Esc)', size: 40, onTap: _close),
                           const Spacer(),
                           const Text('AUDIOBOOK',
-                              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: VyseColors.textDim)),
+                              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: VyseDark.textDim)),
                           const Spacer(),
                           const SizedBox(width: 40),
                         ]),
@@ -255,7 +255,7 @@ class _AudiobookPlayerPageState extends State<AudiobookPlayerPage> {
           tooltip: 'Previous chapter',
           onPressed: _p.previousChapter,
           iconSize: 26,
-          color: VyseColors.textDim,
+          color: VyseDark.textDim,
           icon: const Icon(Icons.skip_previous_rounded),
         ),
         const SizedBox(width: 6),
@@ -267,7 +267,7 @@ class _AudiobookPlayerPageState extends State<AudiobookPlayerPage> {
                 height: 66,
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: .1)),
-                child: const CircularProgressIndicator(strokeWidth: 2.4, color: VyseColors.accent),
+                child: CircularProgressIndicator(strokeWidth: 2.4, color: VyseColors.accent),
               )
             // with a D-pad, the page starts here
             : DpadStart(child: PlayBubble(onTap: _p.toggle, size: 66, playing: _p.playing)),
@@ -278,15 +278,15 @@ class _AudiobookPlayerPageState extends State<AudiobookPlayerPage> {
           tooltip: 'Next chapter',
           onPressed: _p.hasNext ? _p.nextChapter : null,
           iconSize: 26,
-          color: VyseColors.textDim,
+          color: VyseDark.textDim,
           icon: const Icon(Icons.skip_next_rounded),
         ),
       ]);
 
   Widget _speedChip() => PopupMenuButton<double>(
         tooltip: 'Playback speed',
-        color: VyseColors.surfaceHi,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: VyseColors.stroke)),
+        color: VyseDark.surfaceHi,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: VyseDark.stroke)),
         onSelected: _p.setSpeed,
         itemBuilder: (_) => [
           for (final s in _speeds)
@@ -294,7 +294,7 @@ class _AudiobookPlayerPageState extends State<AudiobookPlayerPage> {
               value: s,
               height: 38,
               child: Text('${_fmtSpeed(s)}×',
-                  style: TextStyle(fontWeight: FontWeight.w600, color: s == _p.speed ? VyseColors.accent : VyseColors.text)),
+                  style: TextStyle(fontWeight: FontWeight.w600, color: s == _p.speed ? VyseColors.accent : VyseDark.text)),
             ),
         ],
         // the chip is the button's face: taps and focus are the button's, not the chip's
@@ -314,8 +314,8 @@ class _AudiobookPlayerPageState extends State<AudiobookPlayerPage> {
 
     return PopupMenuButton<int>(
       tooltip: 'Sleep timer',
-      color: VyseColors.surfaceHi,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: VyseColors.stroke)),
+      color: VyseDark.surfaceHi,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: VyseDark.stroke)),
       onSelected: (m) => switch (m) {
         0 => _p.setSleep(null),
         -1 => _p.setSleep(null, endOfChapter: true),
@@ -324,7 +324,7 @@ class _AudiobookPlayerPageState extends State<AudiobookPlayerPage> {
       itemBuilder: (_) => [
         for (final m in const [15, 30, 45, 60]) PopupMenuItem(value: m, height: 38, child: Text('$m minutes')),
         const PopupMenuItem(value: -1, height: 38, child: Text('End of chapter')),
-        if (_p.sleeping) const PopupMenuItem(value: 0, height: 38, child: Text('Turn off', style: TextStyle(color: VyseColors.accentHot))),
+        if (_p.sleeping) const PopupMenuItem(value: 0, height: 38, child: Text('Turn off', style: TextStyle(color: VyseColors.alert))),
       ],
       child: IgnorePointer(
         child: ExcludeFocus(child: FilterChipPill(label: label(), icon: Icons.bedtime_outlined, selected: _p.sleeping, onTap: () {})),
@@ -380,7 +380,7 @@ class _ChaptersState extends State<_Chapters> {
                 width: 30,
                 child: current
                     ? Equalizer(active: p.playing)
-                    : Text('${i + 1}', style: const TextStyle(fontSize: 12, color: VyseColors.textFaint)),
+                    : Text('${i + 1}', style: const TextStyle(fontSize: 12, color: VyseDark.textFaint)),
               ),
               Expanded(
                 child: Text(p.chapters[i].title,
@@ -389,7 +389,7 @@ class _ChaptersState extends State<_Chapters> {
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: current ? FontWeight.w700 : FontWeight.w500,
-                      color: current ? VyseColors.text : const Color(0xFFC3C7D4),
+                      color: current ? VyseDark.text : const Color(0xFFC4C4C4),
                     )),
               ),
             ]),

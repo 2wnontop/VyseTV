@@ -195,7 +195,7 @@ Future<void> showPartyMusicPicker(BuildContext context) {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: const Color(0xFF0B0D16),
+      backgroundColor: VyseColors.bg,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
       builder: (_) => const FractionallySizedBox(heightFactor: .86, child: body),
     );
@@ -204,9 +204,9 @@ Future<void> showPartyMusicPicker(BuildContext context) {
     context: context,
     barrierColor: Colors.black.withValues(alpha: .6),
     builder: (_) => Dialog(
-      backgroundColor: const Color(0xFF0B0D16),
+      backgroundColor: VyseColors.bg,
       insetPadding: const EdgeInsets.all(24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: const BorderSide(color: VyseColors.stroke)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: BorderSide(color: VyseColors.stroke)),
       child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620), child: body),
     ),
   );
@@ -273,11 +273,11 @@ class _PickerState extends State<_Picker> {
           cursorColor: VyseColors.accent,
           decoration: InputDecoration(
             hintText: 'Search songs and artists',
-            hintStyle: const TextStyle(color: VyseColors.textFaint),
-            prefixIcon: const Icon(Icons.search_rounded, size: 20, color: VyseColors.textFaint),
+            hintStyle: TextStyle(color: VyseColors.textFaint),
+            prefixIcon: Icon(Icons.search_rounded, size: 20, color: VyseColors.textFaint),
             suffixIcon: withVoiceSearch(null, controller: _text, onHeard: _changed, prompt: 'Search songs and artists'), // (a TV only)
             filled: true,
-            fillColor: Colors.white.withValues(alpha: .06),
+            fillColor: VyseColors.ink.withValues(alpha: .06),
             contentPadding: const EdgeInsets.symmetric(vertical: 12),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
           ),
@@ -285,18 +285,18 @@ class _PickerState extends State<_Picker> {
         const SizedBox(height: 8),
         Expanded(
           child: _found == null
-              ? const Center(child: Text('Find something to play for everyone.', style: TextStyle(fontSize: 13, color: VyseColors.textDim)))
+              ? Center(child: Text('Find something to play for everyone.', style: TextStyle(fontSize: 13, color: VyseColors.textDim)))
               : FutureBuilder<List<MusicTrack>>(
                   future: _found,
                   builder: (context, snap) {
                     if (snap.hasError) {
-                      return const Center(child: Text("Couldn't search right now.", style: TextStyle(fontSize: 13, color: VyseColors.textDim)));
+                      return Center(child: Text("Couldn't search right now.", style: TextStyle(fontSize: 13, color: VyseColors.textDim)));
                     }
                     final list = snap.data;
                     if (list == null) {
                       return const Center(child: SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white)));
                     }
-                    if (list.isEmpty) return const Center(child: Text('Nothing found.', style: TextStyle(fontSize: 13, color: VyseColors.textDim)));
+                    if (list.isEmpty) return Center(child: Text('Nothing found.', style: TextStyle(fontSize: 13, color: VyseColors.textDim)));
                     return ListView.builder(
                       itemCount: list.length,
                       itemBuilder: (context, i) => _Found(track: list[i], onPlay: () => _play(list[i]), onQueue: () => _queue(list[i])),
@@ -321,7 +321,7 @@ class _Found extends StatelessWidget {
     builder: (context, hovered, _) => AnimatedContainer(
       duration: const Duration(milliseconds: 140),
       padding: const EdgeInsets.fromLTRB(8, 7, 4, 7),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: Colors.white.withValues(alpha: hovered ? .07 : 0)),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: VyseColors.ink.withValues(alpha: hovered ? .07 : 0)),
       child: Row(
         children: [
           Artwork(url: track.coverUrl, size: 46, radius: 8),
@@ -332,7 +332,7 @@ class _Found extends StatelessWidget {
               children: [
                 Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, letterSpacing: -.1)),
                 const SizedBox(height: 1),
-                Text(track.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim)),
+                Text(track.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: VyseColors.textDim)),
               ],
             ),
           ),

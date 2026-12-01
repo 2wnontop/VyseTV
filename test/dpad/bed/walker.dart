@@ -38,6 +38,9 @@ final Map<String, String> _appClasses = () {
   }
   // the mechanism itself says nothing about which control this is
   found.remove('Pressable');
+  // and nor does the TV look's surface (lib/widgets/tv.dart): a control is named by what it is
+  // ("TvButton in _SaveButton"), not by the pill it is drawn on
+  found.remove('TvSurface');
   return found;
 }();
 

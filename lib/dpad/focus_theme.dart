@@ -2,6 +2,7 @@
 // compared; anything changed for VyseTV is marked "VyseTV".
 import 'package:flutter/material.dart';
 import '../core/accent.dart'; // VyseTV
+import '../core/tv_theme.dart'; // VyseTV
 import '../core/platform/device_performance.dart';
 // VyseTV: upstream's theme tokens (theme/mono_tokens.dart) are not here; durations are fixed.
 import '../core/platform/platform_detector.dart';
@@ -42,8 +43,9 @@ class FocusTheme {
 
   /// VyseTV: the ring wears the colour of the theme picked in Settings > Appearance
   /// (upstream: the Material theme's primary colour).
+  /// VyseTV: on a TV, TV Material 3's focus border (the theme's `border`).
   static Color getFocusBorderColor(BuildContext context) {
-    return accentOf(context);
+    return TvTheme.maybeOf(context)?.border ?? accentOf(context);
   }
 
   static Duration getAnimationDuration(BuildContext context) {

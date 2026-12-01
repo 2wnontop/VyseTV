@@ -154,10 +154,10 @@ class _MangaDetailsPageState extends State<MangaDetailsPage> {
         Text.rich(
           TextSpan(children: [
             if (m.author != null && m.author!.isNotEmpty)
-              TextSpan(text: m.author, style: const TextStyle(color: VyseColors.text, fontWeight: FontWeight.w600)),
+              TextSpan(text: m.author, style: TextStyle(color: VyseColors.text, fontWeight: FontWeight.w600)),
             for (final (i, x) in meta.indexed) TextSpan(text: i == 0 && (m.author ?? '').isEmpty ? x : '  ·  $x'),
           ]),
-          style: const TextStyle(color: Color(0xFFC3C7D4), fontSize: 14),
+          style: TextStyle(color: VyseColors.textSoft, fontSize: 14),
         ),
         if (synopsis.isNotEmpty) ...[
           const SizedBox(height: 16),
@@ -172,7 +172,7 @@ class _MangaDetailsPageState extends State<MangaDetailsPage> {
                 child: Text(synopsis,
                     maxLines: _synopsisOpen ? null : 4,
                     overflow: _synopsisOpen ? null : TextOverflow.ellipsis,
-                    style: const TextStyle(color: Color(0xFFC3C7D4), fontSize: 14, height: 1.6)),
+                    style: TextStyle(color: VyseColors.textSoft, fontSize: 14, height: 1.6)),
               ),
             ),
           ),
@@ -312,7 +312,7 @@ class _Backdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const bg = VyseColors.bg;
+    final bg = VyseColors.bg;
     return Stack(fit: StackFit.expand, children: [
       // Lean (a TV): the cover as a wash of its colours, dim and all, in one draw. A live blur
       // is an off-screen copy of the screen blurred again for every frame (ArtWash).
@@ -329,8 +329,8 @@ class _Backdrop extends StatelessWidget {
         ColoredBox(color: bg.withValues(alpha: .58)),
       ],
       // (each laid only as far as it reaches: Scrim)
-      const Scrim.left(alphas: [.75, .2, 0], stops: [0, .45, .8]),
-      const Scrim.bottom(alphas: [1, .6, 0], stops: [0, .3, .65]),
+      Scrim.left(alphas: [.75, .2, 0], stops: [0, .45, .8]),
+      Scrim.bottom(alphas: [1, .6, 0], stops: [0, .3, .65]),
       // (lean: the wash's own veil deepens with the scroll instead, ScrollVeil)
       if (!Lean.on)
         IgnorePointer(
@@ -362,7 +362,7 @@ class _ChapterTile extends StatelessWidget {
         onTap: onTap,
         builder: (hovered) => AnimatedContainer(
           duration: const Duration(milliseconds: 200),
-          color: hovered || current ? VyseColors.surfaceHi : const Color(0xFF0D0F18),
+          color: hovered || current ? VyseColors.surfaceHi : VyseColors.bg,
           child: Row(children: [
             AnimatedContainer(duration: const Duration(milliseconds: 200), width: 3, color: current ? VyseColors.accent : Colors.transparent),
             const SizedBox(width: 13),
@@ -386,7 +386,7 @@ class _ChapterTile extends StatelessWidget {
               ]),
             ),
             if (read)
-              const Padding(padding: EdgeInsets.only(right: 12), child: Icon(Icons.check_rounded, size: 16, color: VyseColors.textFaint)),
+              Padding(padding: EdgeInsets.only(right: 12), child: Icon(Icons.check_rounded, size: 16, color: VyseColors.textFaint)),
           ]),
         ),
       );

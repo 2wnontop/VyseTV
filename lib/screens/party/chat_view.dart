@@ -143,14 +143,14 @@ class PartyChatList extends StatelessWidget {
     itemBuilder: (context, i) {
       if (i == lines.length) {
         if (loadingOlder) {
-          return const Padding(
+          return Padding(
             padding: EdgeInsets.only(bottom: 14),
             child: Center(child: SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: VyseColors.textDim))),
           );
         }
         return Padding(
           padding: const EdgeInsets.only(bottom: 14),
-          child: Text(intro, style: const TextStyle(fontSize: 12.5, color: VyseColors.textFaint)),
+          child: Text(intro, style: TextStyle(fontSize: 12.5, color: VyseColors.textFaint)),
         );
       }
       final idx = lines.length - 1 - i;
@@ -160,12 +160,12 @@ class PartyChatList extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Row(
             children: [
-              const Icon(Icons.arrow_right_alt_rounded, size: 16, color: VyseColors.textFaint),
+              Icon(Icons.arrow_right_alt_rounded, size: 16, color: VyseColors.textFaint),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   line.note!,
-                  style: const TextStyle(fontSize: 12.5, color: VyseColors.textFaint, fontWeight: FontWeight.w600),
+                  style: TextStyle(fontSize: 12.5, color: VyseColors.textFaint, fontWeight: FontWeight.w600),
                 ),
               ),
             ],
@@ -202,7 +202,7 @@ class PartyChatList extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Text(chatClock(line.created), style: const TextStyle(fontSize: 11, color: VyseColors.textFaint)),
+                        Text(chatClock(line.created), style: TextStyle(fontSize: 11, color: VyseColors.textFaint)),
                       ],
                     ),
                   if (line.hidden)
@@ -225,7 +225,7 @@ class PartyChatList extends StatelessWidget {
         row = Container(
           margin: EdgeInsets.only(top: first ? 6 : 0),
           padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: replyGlow,
             border: Border(left: BorderSide(color: VyseColors.accent, width: 3)),
           ),
@@ -260,7 +260,7 @@ class ReplyBar extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(6, 0, 0, 4),
       child: Row(
         children: [
-          const Icon(Icons.reply_rounded, size: 16, color: VyseColors.accent),
+          Icon(Icons.reply_rounded, size: 16, color: VyseColors.accent),
           const SizedBox(width: 6),
           Expanded(
             child: Text.rich(
@@ -269,7 +269,7 @@ class ReplyBar extends StatelessWidget {
                   const TextSpan(text: 'Replying to '),
                   TextSpan(
                     text: who,
-                    style: const TextStyle(fontWeight: FontWeight.w800, color: VyseColors.text),
+                    style: TextStyle(fontWeight: FontWeight.w800, color: VyseColors.text),
                   ),
                   TextSpan(text: '  ${quote.body.replaceAll('\n', ' ')}'),
                 ],
@@ -277,7 +277,7 @@ class ReplyBar extends StatelessWidget {
               maxLines: 1,
               softWrap: false,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12.5, color: VyseColors.textDim),
+              style: TextStyle(fontSize: 12.5, color: VyseColors.textDim),
             ),
           ),
           // part of the text box as far as taps go: the keyboard stays up
@@ -347,7 +347,7 @@ class PartyChatInput extends StatelessWidget {
                   notice!,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 13, color: VyseColors.textDim, fontWeight: FontWeight.w600),
+                  style: TextStyle(fontSize: 13, color: VyseColors.textDim, fontWeight: FontWeight.w600),
                 ),
               ),
               ?action,
@@ -391,7 +391,7 @@ class PartyChatInput extends StatelessWidget {
                   border: InputBorder.none,
                   hintText: hint,
                   hintMaxLines: 1,
-                  hintStyle: const TextStyle(color: VyseColors.textFaint),
+                  hintStyle: TextStyle(color: VyseColors.textFaint),
                 ),
               ),
             ),
@@ -402,8 +402,8 @@ class PartyChatInput extends StatelessWidget {
               tooltip: 'Send',
               onPressed: sending ? null : onSend,
               icon: sending
-                  ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: VyseColors.textDim))
-                  : const Icon(Icons.send_rounded, color: VyseColors.accent, size: 20),
+                  ? SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: VyseColors.textDim))
+                  : Icon(Icons.send_rounded, color: VyseColors.accent, size: 20),
             ),
           ),
         ],

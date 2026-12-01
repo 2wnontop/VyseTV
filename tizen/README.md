@@ -103,6 +103,47 @@ Besides Flutter's, each package carries two libraries built for the TV by
 - `libtorrserver.so`: the torrent engine, inside the app's process (a Samsung TV starts no
   program of an app's own). Started through dart:ffi, it answers this TV only (127.0.0.1).
   Torrents show in the app only when the package has it.
+- `libvyse_tvconv.so`: the TV converter, with FFmpeg inside it (`native/tvconv`). See below.
+
+## The TV converter
+
+A Tizen 6.5 tester's torrents and links never started (30 November 2026), while VyseTV's own
+streams played. The reasons found:
+
+- Samsung's streaming player fails to prepare a plain file served from the TV itself, which is
+  how a torrent's file comes. The tester's basic player didn't start it either.
+- Samsung sets since 2018 play no DTS, and none plays TrueHD.
+- A Matroska file with more than 32 tracks runs a Tizen 6.0 set out of memory.
+- Dolby Vision's extra layers mean nothing to these TVs.
+
+Both of the TV's players play HLS well. So a film file (a torrent's, a link's) goes to the
+converter first. It reads the file with FFmpeg and serves it from 127.0.0.1 as HLS, in pieces
+cut at the film's own keyframes:
+
+- The picture is copied untouched, without Dolby Vision's layers.
+- One sound track: AAC, Dolby Digital and Dolby Digital Plus are copied. Anything else, DTS and
+  TrueHD among them, becomes Dolby Digital 5.1 (or stereo, with Settings > Channels on Stereo).
+- No subtitle tracks go to the TV. The converter reads their lines (text, and Blu-ray and DVD
+  pictures as PNG), and the app draws them.
+
+Switching the sound track, or to a picture subtitle the converter isn't reading, makes the
+film again where it is. A link on the web is read through the app's relay, which fetches it
+over https with its headers. The rules are in `lib/mpv/player/platform/tizen_film_plan.dart`.
+
+Fallbacks:
+
+- A file the converter can't read or open plays as it is, as before.
+- A converted film that neither of the TV's players starts opens again as it is.
+- Settings > Playback > Convert films for the TV turns it off.
+- The report card says when a film came through the converter, and what was done to it.
+
+What is proven: the converter is built and tested on Linux on GitHub (`.github/workflows/tv-converter.yml`,
+`native/tvconv/test/run_tests.py`). Those tests cover films made there with DTS, TrueHD, FLAC,
+E-AC3 and AAC, 10-bit HEVC, an MP4 with its index at the end, a Matroska file without one, 36
+subtitle tracks and Blu-ray subtitle pictures. They check every frame against the source, the
+pieces, seeking, a slow source and the server's answers, once more under AddressSanitizer. The
+app's side is tested with a stand-in converter (`test/tizen_player_test.dart`,
+`test/tizen_film_plan_test.dart`). Nothing of it has run on a TV yet.
 
 ## A party
 

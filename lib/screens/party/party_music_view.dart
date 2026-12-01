@@ -489,7 +489,7 @@ class _CoverLightState extends State<CoverLight> {
   Widget build(BuildContext context) => Stack(
     fit: StackFit.expand,
     children: [
-      const ColoredBox(color: Color(0xFF08090E)),
+      ColoredBox(color: VyseColors.bg),
       AnimatedSwitcher(
         duration: const Duration(milliseconds: 1100),
         layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, ?current]),
@@ -497,12 +497,12 @@ class _CoverLightState extends State<CoverLight> {
             ? const SizedBox.expand(key: ValueKey('none'))
             : RawImage(key: ValueKey(_soft), image: _soft, fit: BoxFit.cover, filterQuality: FilterQuality.high),
       ),
-      const DecoratedBox(
+      DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0x4D08090E), Color(0x8008090E), Color(0xC708090E)],
+            colors: [Color(0x4D08090E), Color(0x8008090E), VyseColors.bg.withValues(alpha: 0.78)],
             stops: [0, .5, 1],
           ),
         ),
@@ -606,7 +606,7 @@ class _CoverState extends State<_Cover> with SingleTickerProviderStateMixin {
           height: widget.size,
           decoration: BoxDecoration(
             borderRadius: r,
-            color: const Color(0xFF14151D),
+            color: VyseColors.bg,
             boxShadow: [
               BoxShadow(color: widget.tone.withValues(alpha: widget.playing ? .42 : .2), blurRadius: widget.size * .3, spreadRadius: widget.size * .01),
               const BoxShadow(color: Color(0x80000000), blurRadius: 30, offset: Offset(0, 16)),
@@ -895,10 +895,10 @@ class _Join extends StatelessWidget {
           color: Colors.white,
           boxShadow: [BoxShadow(color: tone.withValues(alpha: .4), blurRadius: 24)],
         ),
-        child: const Row(
+        child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.headphones_rounded, size: 19, color: Color(0xFF0A0B10)),
+            Icon(Icons.headphones_rounded, size: 19, color: VyseColors.bg),
             SizedBox(width: 8),
             Flexible(
               child: Text(
@@ -906,7 +906,7 @@ class _Join extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.fade,
                 softWrap: false,
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, letterSpacing: -.1, color: Color(0xFF0A0B10)),
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, letterSpacing: -.1, color: VyseColors.bg),
               ),
             ),
           ],
@@ -935,7 +935,7 @@ class _Plain extends StatelessWidget {
         duration: const Duration(milliseconds: 160),
         width: math.max(40, size + 18),
         height: math.max(40, size + 18),
-        decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: on ? .2 : (hovered ? .12 : 0))),
+        decoration: BoxDecoration(shape: BoxShape.circle, color: VyseColors.ink.withValues(alpha: on ? .2 : (hovered ? .12 : 0))),
         child: Icon(icon, size: size, color: on || hovered ? Colors.white : const Color(0xD9FFFFFF)),
       ),
     ),
@@ -974,7 +974,7 @@ class _Faces extends StatelessWidget {
                           padding: const EdgeInsets.all(2),
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: people[i].speaking ? _speaking : const Color(0xFF14151D),
+                            color: people[i].speaking ? _speaking : VyseColors.bg,
                           ),
                           child: PartyAvatar(url: people[i].avatarUrl, name: people[i].name, size: size),
                         ),
@@ -1128,7 +1128,7 @@ class _LyricsState extends State<_Lyrics> {
                         height: 1.24,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -widget.size * .018,
-                        color: i == _now ? Colors.white : Colors.white.withValues(alpha: hovered ? .62 : (i < _now ? .26 : .36)),
+                        color: i == _now ? Colors.white : VyseColors.ink.withValues(alpha: hovered ? .62 : (i < _now ? .26 : .36)),
                       ),
                     ),
                     child: Text(widget.lines[i].text.isEmpty ? '♪' : widget.lines[i].text),

@@ -23,6 +23,11 @@
 //    switched on in the TV's player, which draws none itself: it hands each line over, as text
 //    or (a Blu-ray's or a DVD's) as a picture, and the player page draws both.
 //  * No volume of its own: the remote's volume is the TV's.
+//  * Film files go through the TV converter (core/platform/tv_converter.dart, native/tvconv):
+//    FFmpeg in the app reads the file and hands the TV's player HLS from 127.0.0.1, with one
+//    sound it plays (DTS and TrueHD become Dolby Digital) and the subtitle lines kept here
+//    (tizen_film_plan.dart says what, and why). A film the converter can't read, or whose
+//    converted stream the TV doesn't start, plays as it is.
 //
 // See tizen/README.md for what is proven and what is not.
 
@@ -39,7 +44,10 @@ import 'package:video_player_avplay/video_player.dart' as avplay show AudioTrack
 import 'package:video_player_avplay/video_player_platform_interface.dart' as avplay;
 
 import '../../models.dart';
+import '../../../core/platform/tizen_tv.dart';
+import '../../../core/platform/tv_converter.dart';
 import '../../../core/platform/tv_memory.dart';
+import '../../../data/app_settings.dart';
 import '../../../data/subtitles/subtitles.dart' show exactLanguage;
 import '../../support/app_logger.dart';
 import '../../support/header_relay.dart';
@@ -47,6 +55,7 @@ import '../../support/subtitle_cues.dart';
 import '../player_base.dart';
 import '../video_rect_support.dart';
 import '../vyse_extras.dart';
+import 'tizen_film_plan.dart';
 
 class PlayerTizen extends PlayerBase with VideoRectSupport {
   /// The video player.
@@ -136,6 +145,8 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
   /// on a web link; longer for one on this device (a torrent the engine is still finding peers
   /// for), and for the basic player, which is the last try.
   Duration get _readyWaitNow {
+    // (the converter's first piece: the film's head read again, and a torrent's pieces found)
+    if (_conv != null) return Duration(seconds: _basicNow ? 75 : 60);
     if (_basicNow) return const Duration(seconds: 60);
     final host = Uri.tryParse(_media?.uri ?? '')?.host ?? '';
     return host == '127.0.0.1' || host == 'localhost' ? const Duration(seconds: 45) : readyWait;
@@ -167,6 +178,18 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
     _rescues = 0;
     _loadingPlayers = basicFirst == null ? null : Future.value();
   }
+  // ── the TV converter ──
+  // The film it serves now, for the address [_Converted.forUri]: a film opened again (on the
+  // basic player, after a fault, back from the background) keeps it. [_convRefused]: the
+  // converted stream didn't start, and this film plays as it is.
+  _Converted? _conv;
+  bool _convRefused = false;
+  Timer? _convPoll;
+  bool _convPolling = false;
+
+  /// Whether what plays now comes through the TV converter.
+  bool get converting => _conv != null;
+
   // The sound track to put back on once the film opened again plays: (track id, language).
   (int, String)? _wantSound;
   int? _activeSoundId; // the sound track the TV says it plays (it may be one it does not list)
@@ -241,6 +264,8 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
       _wantSound = null;
       _triedBasic = false;
       _basicNow = _basicFirst ?? false;
+      _convRefused = false;
+      _dropConversion();
     }
     final startPosition = media.start ?? timelineOffset;
     final previousState = state;
@@ -262,7 +287,10 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
     final source = ++_sources;
 
     try {
-      final (address, told) = await _addressFor(media);
+      // (a film file goes through the TV converter, once the spinner is up: what the TV is
+      // given is known only after the file's head has been read)
+      final convert = _mayConvert(media);
+      var (address, told) = convert ? (media.uri, const <avplay.StreamingPropertyType, String>{}) : await _addressFor(media);
       // (subtitle files handed over with the video: read before it starts, so the first line
       // is up with the first frame)
       for (final s in externalSubtitles ?? const <SubtitleTrack>[]) {
@@ -275,6 +303,19 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
       handlePropertyChange('paused-for-cache', true);
       _startMs = isLive ? 0 : sourceStart.inMilliseconds;
       _clockMs = _startMs;
+      if (convert) {
+        final conv = await _converted(source, media);
+        if (disposed || source != _sources) return;
+        (address, told) = conv != null ? (conv.film.media, const <avplay.StreamingPropertyType, String>{}) : await _addressFor(media);
+        if (disposed || source != _sources) return;
+        // (the tracks the film has, before the TV has it: the converter's. Its length too: the
+        // converter has read the film, so the source has answered, and the page's start-up
+        // watch leaves it to the TV's player, whose own waits and fallbacks follow)
+        if (conv != null) {
+          _publishTracks();
+          if (conv.film.duration > 0) handlePropertyChange('duration', conv.film.duration);
+        }
+      }
       final id = await _tv.create(dataSource(address, streaming: told, basic: _basicNow));
       if (id == null || id < 0) throw PlatformException(code: 'CREATE', message: "The TV's player did not take the video");
       if (disposed || source != _sources) {
@@ -312,14 +353,26 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
   static avplay.DataSource dataSource(String address, {Map<avplay.StreamingPropertyType, String> streaming = const {}, bool basic = false}) {
     final path = (Uri.tryParse(address)?.path ?? address).toLowerCase();
     final web = address.startsWith('http://') || address.startsWith('https://');
+    final options = <String, Object>{
+      if (web && basic) 'vyseBasicPlayer': true,
+      // (a stream from this TV, a torrent still finding its pieces or the TV converter making
+      // its first: the streaming player waits longer for it before it gives up; our build of
+      // the plugin sets it before the player prepares, tool/tizen/avplay)
+      if (web && !basic && _onThisDevice(address)) 'vyseBufferConfig': const {'buffering_timeout_in_sec_for_play': 90},
+    };
     return avplay.DataSource(
-      playerOptions: web && basic ? const {'vyseBasicPlayer': true} : null,
+      playerOptions: options.isEmpty ? null : options,
       // (a file on this device goes to the TV's other player, which takes no headers)
       sourceType: web ? avplay.DataSourceType.network : avplay.DataSourceType.file,
       uri: address,
       formatHint: path.endsWith('.mpd') ? avplay.VideoFormat.dash : (path.endsWith('.m3u8') || path.endsWith('.m3u') ? avplay.VideoFormat.hls : null),
       streamingProperty: web && streaming.isNotEmpty ? streaming : null,
     );
+  }
+
+  static bool _onThisDevice(String address) {
+    final host = Uri.tryParse(address)?.host ?? '';
+    return host == '127.0.0.1' || host == 'localhost';
   }
 
   /// The address the TV is given, and what of the link's headers it is told itself: the link
@@ -352,6 +405,188 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
     }
     return out;
   }
+
+  // ── the TV converter ──
+
+  /// Whether [media] goes through the TV converter: a film file, on a Samsung TV whose package
+  /// has the converter, with Settings' Convert films for the TV on, unless its converted stream
+  /// already failed to start.
+  bool _mayConvert(Media media) => !audioOnly && !_live && !_convRefused && FilmPlans.convertible(media.uri) && TvConverter.forThisTv != null;
+
+  /// The film made ready by the converter for [media] (the one already open, for a film opened
+  /// again), or null when it plays as it is (said in the log, with why).
+  Future<_Converted?> _converted(int source, Media media) async {
+    final had = _conv;
+    if (had != null && had.forUri == media.uri) return had;
+    _dropConversion();
+    final converter = TvConverter.forThisTv;
+    if (converter == null) return null;
+    final local = _onThisDevice(media.uri) && media.uri.startsWith('http://');
+    // (a torrent's file may wait on its peers; a link answers or doesn't)
+    final patience = local ? const Duration(seconds: 90) : const Duration(seconds: 30);
+    final name = FilmPlans.nameOf(media.uri);
+    final String readFrom;
+    try {
+      // (the converter reads http on this device: a torrent's own address, or any other link
+      // through the app's relay, which fetches it over https with its headers)
+      readFrom = local ? media.uri : await HeaderRelay.instance.wrap(media.uri, media.headers ?? const {});
+    } catch (e) {
+      _convSay('The TV converter could not reach the file (${_said(e)}): played as it is');
+      return null;
+    }
+    final ProbedFilm film;
+    try {
+      film = ProbedFilm.fromJson(await converter.probe(readFrom, name: name, timeout: patience));
+    } catch (e) {
+      if (!disposed && source == _sources) _convSay("The TV converter couldn't read the file (${_said(e)}): played as it is");
+      return null;
+    }
+    if (disposed || source != _sources) return null;
+    final decision = FilmPlans.decide(
+      film,
+      subtitleLanguage: AppSettings.autoSubtitles.value ? AppSettings.subtitleLanguage.value : '',
+      stereo: AppSettings.audioChannels.value == 'stereo',
+      fullHdPanel: FilmPlans.fullHdModel(TizenTv.modelName) == true,
+    );
+    final plan = decision.plan;
+    if (plan == null) {
+      _convSay('${decision.why}: played as it is');
+      return null;
+    }
+    final ConvertedFilm made;
+    try {
+      made = await converter.open(readFrom, plan.toJson(name: name, readTimeout: patience));
+    } catch (e) {
+      if (!disposed && source == _sources) _convSay("The TV converter couldn't open the file (${_said(e)}): played as it is");
+      return null;
+    }
+    if (disposed || source != _sources) {
+      unawaited(_quiet(() => converter.close(made.id)));
+      return null;
+    }
+    final c = _Converted(converter: converter, film: made, probe: film, plan: plan, forUri: media.uri, readFrom: readFrom, name: name, patience: patience);
+    _conv = c;
+    appLogger.i('[Tizen] through the TV converter (${made.id}, ${made.segments} pieces${made.indexed ? '' : ', no index'}): ${c.describe}');
+    _sayPlanWarnings(plan);
+    return c;
+  }
+
+  /// What will not be right with a converted film, said as it starts.
+  void _sayPlanWarnings(FilmPlan plan) {
+    for (final w in plan.warnings) {
+      if (plan.audio == null && w.startsWith('No sound')) {
+        // (the player page says it: no sound, and what to do; see PlaybackFailure.droppedPart)
+        logController.add(PlayerLog(level: PlayerLogLevel.error, prefix: 'tv-part', text: "The TV can't play this sound ($w)"));
+      } else {
+        _convSay(w);
+      }
+    }
+  }
+
+  void _convSay(String text) {
+    appLogger.w('[Tizen] $text');
+    logController.add(PlayerLog(level: PlayerLogLevel.warn, prefix: 'tv-conv', text: text));
+  }
+
+  static String _said(Object e) => e is TvConverterError ? e.message : (e is PlatformException ? (e.message ?? e.code) : '$e');
+
+  /// The converter stops serving what it served (a new film, the player closed, or the film
+  /// played as it is from now on).
+  void _dropConversion() {
+    final c = _conv;
+    _conv = null;
+    _convPoll?.cancel();
+    _convPoll = null;
+    if (c != null) unawaited(_quiet(() => c.converter.close(c.film.id)));
+  }
+
+  /// The converted stream didn't start on either of the TV's players: the film is opened again
+  /// as it is, where it was, on the streaming player first.
+  Future<void> _withoutConverter(int source, String why) async {
+    if (disposed || source != _sources || _loaded || _conv == null) return;
+    _readyTimer?.cancel();
+    _convRefused = true;
+    unawaited(_sayConverterLog(_conv!.converter));
+    _dropConversion();
+    _triedBasic = false;
+    _basicNow = _basicFirst ?? false;
+    _convSay('$why · played as it is');
+    if (!await _openAgain() && !disposed) _end(_sources, why);
+  }
+
+  /// The converter's own last lines, into the app's log: what it saw of the film and its source.
+  Future<void> _sayConverterLog(TvConverter converter) async {
+    final lines = await _quiet(converter.log) ?? const <String>[];
+    for (final l in lines.length > 12 ? lines.sublist(lines.length - 12) : lines) {
+      appLogger.i('[Tizen] converter: $l');
+    }
+  }
+
+  /// Opens the converter again with another sound track or picture-subtitle track, and the
+  /// TV's player again on it, where the film was. False when the converter would not.
+  Future<bool> _reconvert({int? audioStream, int? pictureSubtitle}) async {
+    final c = _conv;
+    if (c == null) return false;
+    final source = _sources;
+    final plan = FilmPlans.decide(
+      c.probe,
+      audioStream: audioStream ?? c.plan.audio?.index,
+      pictureSubtitle: pictureSubtitle ?? c.pictureSubtitle,
+      subtitleLanguage: AppSettings.autoSubtitles.value ? AppSettings.subtitleLanguage.value : '',
+      stereo: AppSettings.audioChannels.value == 'stereo',
+      fullHdPanel: FilmPlans.fullHdModel(TizenTv.modelName) == true,
+    ).plan;
+    if (plan == null) return false;
+    final ConvertedFilm made;
+    try {
+      made = await c.converter.open(c.readFrom, plan.toJson(name: c.name, readTimeout: c.patience));
+    } catch (e) {
+      _convSay("The TV converter couldn't switch (${_said(e)})");
+      return false;
+    }
+    if (disposed || source != _sources || _conv != c) {
+      unawaited(_quiet(() => c.converter.close(made.id)));
+      return false;
+    }
+    final now = c.copyWith(film: made, plan: plan, pictureSubtitle: pictureSubtitle ?? c.pictureSubtitle);
+    _conv = now;
+    unawaited(_quiet(() => c.converter.close(c.film.id)));
+    appLogger.i('[Tizen] converter switched (${made.id}): ${now.describe}');
+    return _openAgain();
+  }
+
+  /// The converter's subtitle lines of the track on, fetched once a second while it is on: the
+  /// lines from where the film plays on, as far as the converter has read.
+  void _watchConvLines() {
+    final on = _conv != null && _subId.startsWith('conv:');
+    if (!on) {
+      _convPoll?.cancel();
+      _convPoll = null;
+      return;
+    }
+    _convPoll ??= Timer.periodic(const Duration(seconds: 1), (_) => unawaited(_pollConvLines()));
+    unawaited(_pollConvLines());
+  }
+
+  Future<void> _pollConvLines() async {
+    final c = _conv;
+    final stream = _convStream(_subId);
+    if (c == null || stream == null || disposed || _suspended || _convPolling) return;
+    final lines = c.linesOf(stream);
+    _convPolling = true;
+    try {
+      final j = await c.converter.subtitles(c.film.id, stream, sinceMs: lines.askFrom(_clockNowMs()), max: lines.bitmap ? 6 : 80);
+      if (_conv != c || disposed || _convStream(_subId) != stream) return;
+      if (lines.take(j, now: _clockNowMs())) _showLine();
+    } catch (e) {
+      appLogger.d('[Tizen] converter lines: $e');
+    } finally {
+      _convPolling = false;
+    }
+  }
+
+  /// The converter's track an id stands for (`conv:<stream>`), or null.
+  static int? _convStream(String id) => id.startsWith('conv:') ? int.tryParse(id.substring(5)) : null;
 
   void _forget() {
     _loaded = false;
@@ -579,6 +814,51 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
   /// The tracks as mpv would list them, which is what the rest of the player reads.
   void _publishTracks() {
     final v = _video;
+    final c = _conv;
+    // (through the converter, the TV sees one sound and no subtitles: the film's own tracks are
+    // listed, from what the converter read of it)
+    if (c != null) {
+      final fv = c.plan.video;
+      handlePropertyChange('track-list', [
+        if (!audioOnly)
+          {'type': 'video', 'id': '1', 'selected': true, 'codec': fv.codec, if (fv.width > 0) 'demux-w': fv.width, if (fv.height > 0) 'demux-h': fv.height},
+        for (final (i, a) in c.probe.audio.indexed)
+          {
+            'type': 'audio',
+            'id': '${i + 1}',
+            'lang': a.language,
+            if (a.title.isNotEmpty) 'title': a.title,
+            'codec': a.codec,
+            if (a.channels > 0) 'demux-channel-count': a.channels,
+            if (a.isDefault) 'default': true,
+            'selected': a.index == c.plan.audio?.index,
+          },
+        for (final t in c.probe.subtitles)
+          {
+            'type': 'sub',
+            'id': 'conv:${t.index}',
+            'lang': t.language,
+            if (t.title.isNotEmpty) 'title': t.title,
+            'codec': t.codec,
+            if (t.isDefault) 'default': true,
+            if (t.forced) 'forced': true,
+            'selected': _subId == 'conv:${t.index}',
+          },
+        for (final f in _files)
+          {
+            'type': 'sub',
+            'id': f.id,
+            'title': f.title,
+            'lang': f.language,
+            'codec': f.codec,
+            'external': true,
+            'external-filename': f.uri,
+            'selected': _subId == f.id,
+          },
+      ]);
+      if (_subId == 'no') handlePropertyChange('sid', 'no');
+      return;
+    }
     handlePropertyChange('track-list', [
       if (!audioOnly)
         {
@@ -675,6 +955,10 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
       unawaited(_toBasic(source, "The TV's streaming player didn't start it in ${wait.inSeconds} s"));
       return;
     }
+    if (_conv != null) {
+      unawaited(_withoutConverter(source, "Neither of the TV's players started the converted film"));
+      return;
+    }
     _end(source, _triedBasic ? "The TV's player didn't start this video (neither of its two players did)" : "The TV's player didn't start this video in ${wait.inSeconds} s");
   }
 
@@ -733,12 +1017,19 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
       unawaited(_endIfStopped(source, what));
       return;
     }
+    // (the converted film didn't start on the TV's basic player either: played as it is)
+    if (_conv != null) {
+      unawaited(_withoutConverter(source, what));
+      return;
+    }
     _end(source, what);
   }
 
   /// The film ends with [what] on screen.
   void _end(int source, String what) {
     if (disposed || source != _sources) return;
+    final c = _conv;
+    if (c != null) unawaited(_sayConverterLog(c.converter));
     _clockPause();
     logController.add(PlayerLog(level: PlayerLogLevel.error, prefix: 'tv', text: what));
     handlePlayerEvent('end-file', {'reason': 'error', 'message': what, 'sourceId': source});
@@ -1040,6 +1331,16 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
       final on = _subVisible && line != null && now >= line.from && (line.until == null || now < line.until!);
       _say(on ? line.text : '');
       vyseShowSubPicture(on ? line.picture : null);
+    } else if (_subId.startsWith('conv:')) {
+      final lines = _convLinesNow;
+      final now = _clockNowMs() - (_subDelay * 1000).round();
+      if (!_subVisible || lines == null) {
+        _say('');
+        vyseShowSubPicture(null);
+        return;
+      }
+      _say(lines.bitmap ? '' : lines.textAt(now));
+      vyseShowSubPicture(lines.bitmap ? lines.pictureAt(now, _videoH) : null);
     } else {
       _say('');
       vyseShowSubPicture(null);
@@ -1063,6 +1364,11 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
       final next = now < line.from ? line.from : line.until;
       if (next == null || next <= now) return;
       wait = (next - now) / 1000;
+    } else if (_subId.startsWith('conv:') && _convLinesNow != null) {
+      final now = _clockNowMs() - (_subDelay * 1000).round();
+      final next = _convLinesNow!.nextChangeAfter(now);
+      if (next == null || next <= now) return;
+      wait = (next - now) / 1000;
     } else {
       return;
     }
@@ -1071,6 +1377,12 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
   }
 
   void _say(String text) => vyseHandleProperty('sub-text', text);
+
+  /// The converter's lines of the subtitle track on, or null when none of its tracks is on.
+  _ConvLines? get _convLinesNow {
+    final c = _conv, stream = _convStream(_subId);
+    return c == null || stream == null ? null : c.linesOf(stream);
+  }
 
   /// A line of a subtitle track inside the video, as the TV hands it over: shown from now (or
   /// later, by the subtitle delay) for as long as the TV says.
@@ -1174,6 +1486,7 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
       final index = int.tryParse(id.substring(3)) ?? -1;
       if (index >= 0 && index < _text.length) unawaited(_quiet(() => _tv.setTrackSelection(player, _text[index])));
     }
+    _watchConvLines();
     _showLine();
   }
 
@@ -1183,6 +1496,19 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
     final id = track.id;
     if (id == SubtitleTrack.off.id) {
       _subId = 'no';
+    } else if (id.startsWith('conv:')) {
+      final c = _conv, stream = _convStream(id);
+      if (c == null || stream == null) return;
+      // (a picture track the converter isn't reading: it is made again with it, where the film is)
+      if (!c.plan.subtitles.contains(stream)) {
+        _subId = id;
+        if (!await _reconvert(pictureSubtitle: stream)) {
+          _subId = 'no';
+          _publishTracks();
+          return;
+        }
+      }
+      _subId = id;
     } else if (id.startsWith('tv:') || id.startsWith('file:')) {
       _subId = id;
     } else if (track.uri != null) {
@@ -1201,6 +1527,19 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
   @override
   Future<void> selectAudioTrack(AudioTrack track) async {
     if (disposed) return;
+    final c = _conv;
+    if (c != null) {
+      // (the TV has the one sound the converter gives it: another is another film made)
+      final i = (int.tryParse(track.id) ?? 0) - 1;
+      final all = c.probe.audio.toList();
+      if (i < 0 || i >= all.length || all[i].index == c.plan.audio?.index) return;
+      if (!FilmPlans.playable(all[i])) {
+        _convSay("The TV converter can't give the TV this sound (${all[i].codec})");
+        return;
+      }
+      if (await _reconvert(audioStream: all[i].index)) _publishTracks();
+      return;
+    }
     final index = (int.tryParse(track.id) ?? 0) - 1;
     if (index < 0 || index >= _audio.length) return;
     final id = _id;
@@ -1255,6 +1594,7 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
     _sources++;
     _say('');
     vyseShowSubPicture(null);
+    _dropConversion();
     await _close();
     setSeekable(false);
     handlePropertyChange('pause', true);
@@ -1284,6 +1624,9 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
     await runSeek(position, () async {
       _tvLine = null;
       _polledMs = null;
+      for (final l in _conv?.lines.values ?? const <_ConvLines>[]) {
+        l.restart();
+      }
       try {
         await _seekTv(id, target);
       } catch (e) {
@@ -1297,6 +1640,7 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
       _clockMs = target;
       _clock.reset();
       _showLine();
+      if (_conv != null) unawaited(_pollConvLines());
       handlePlayerEvent('playback-restart', {'sourceId': _sources, 'positionSeconds': target / 1000});
     });
   }
@@ -1383,6 +1727,14 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
     if (disposed) return {};
     final v = _video;
     final a = _audioIndex < _audio.length ? _audio[_audioIndex] : null;
+    // (what the converter last said went wrong making a piece: a torrent that stopped coming)
+    final c = _conv;
+    String? convError;
+    if (c != null) {
+      final st = await _quiet(() => c.converter.status(c.film.id));
+      final e = st?['error'];
+      if (e is String && e.isNotEmpty) convError = 'Last trouble: $e';
+    }
     return {
       'engine': 'tizen',
       if (_videoW > 0) 'videoWidth': _videoW,
@@ -1393,6 +1745,7 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
       if (a != null && a.channel > 0) 'audioChannels': a.channel,
       if (a != null && a.bitrate > 0) 'audioBitrate': a.bitrate,
       'durationMs': _durationMs,
+      if (c != null) 'converter': [c.describe, ?convError].join(' · '),
     };
   }
 
@@ -1533,6 +1886,7 @@ class PlayerTizen extends PlayerBase with VideoRectSupport {
     _sources++;
     _lifecycle?.detach();
     _lifecycle = null;
+    _dropConversion();
     await _close();
     await super.dispose(preserveDisplayMode: preserveDisplayMode);
   }
@@ -1580,4 +1934,198 @@ class _SubFile {
   final String language;
   final String codec;
   final SubtitleCues cues;
+}
+
+/// A film the TV converter serves for the TV's player, and what it was made from.
+class _Converted {
+  _Converted({
+    required this.converter,
+    required this.film,
+    required this.probe,
+    required this.plan,
+    required this.forUri,
+    required this.readFrom,
+    required this.name,
+    required this.patience,
+    this.pictureSubtitle,
+    Map<int, _ConvLines>? lines,
+  }) : lines = lines ?? {};
+
+  final TvConverter converter;
+  final ConvertedFilm film;
+  final ProbedFilm probe;
+  final FilmPlan plan;
+  final String forUri; // the film's own address, as the app opened it
+  final String readFrom; // what the converter reads: http on this device
+  final String name;
+  final Duration patience;
+  final int? pictureSubtitle; // a picture-subtitle track asked for by hand
+  final Map<int, _ConvLines> lines; // subtitle lines fetched, by track
+
+  _ConvLines linesOf(int stream) => lines[stream] ??= _ConvLines(bitmap: probe.stream(stream)?.bitmap == true, codec: probe.stream(stream)?.codec ?? '');
+
+  /// The same film made again with another plan. The lines already fetched stay (they are the
+  /// film's, by its time); the new film is asked from where it plays.
+  _Converted copyWith({required ConvertedFilm film, required FilmPlan plan, int? pictureSubtitle}) {
+    for (final l in lines.values) {
+      l.restart();
+    }
+    return _Converted(
+      converter: converter,
+      film: film,
+      probe: probe,
+      plan: plan,
+      forUri: forUri,
+      readFrom: readFrom,
+      name: name,
+      patience: patience,
+      pictureSubtitle: pictureSubtitle,
+      lines: lines,
+    );
+  }
+
+  /// What the converter does to the film, in words: the report card's TV converter line.
+  String get describe {
+    final parts = [...plan.notes, ...plan.warnings];
+    return parts.isEmpty ? "The film's own picture and sound, repackaged for the TV" : parts.join(' · ');
+  }
+}
+
+/// The lines of one subtitle track the converter reads: text lines as [SubtitleCues], or
+/// pictures. Fetched a few at a time from where the film plays ([askFrom], [take]).
+class _ConvLines {
+  _ConvLines({required this.bitmap, required this.codec});
+
+  final bool bitmap;
+  final String codec;
+  final _text = <(int, String), (int, int)>{}; // (start ms, text) → (start, end)
+  SubtitleCues cues = SubtitleCues.empty;
+  final pictures = <_ConvPicture>[]; // by start
+  int? _anchor; // the next ask is for lines still showing at this time of the film (ms)
+
+  /// Asks again from where the film is (after a seek, or a new film made).
+  void restart() => _anchor = null;
+
+  /// The time of the film the next ask starts from: where the last ask's lines reached, or
+  /// just before [nowMs] when the film is no longer near there (it jumped).
+  int askFrom(int nowMs) {
+    final a = _anchor;
+    if (a == null || a < nowMs - 30000 || a > nowMs + 600000) return _anchor = nowMs > 3000 ? nowMs - 3000 : 0;
+    return a;
+  }
+
+  /// Takes the converter's answer in (vtc_subtitles). True when what shows may have changed.
+  bool take(Map<String, Object?> j, {required int now}) {
+    final rows = j['lines'];
+    if (rows is! List || rows.isEmpty) return false;
+    var changed = false;
+    var reached = _anchor ?? 0;
+    for (final r in rows) {
+      if (r is! Map) continue;
+      final start = (((r['start'] as num?)?.toDouble() ?? -1) * 1000).round();
+      final end = (((r['end'] as num?)?.toDouble() ?? -1) * 1000).round();
+      if (start < 0 || end <= start) continue;
+      // (asked again from the last line's start: a line still being read comes again, its end
+      // known by then)
+      if (start > reached) reached = start;
+      if (bitmap) {
+        final at = pictures.indexWhere((p) => p.start == start);
+        if (at >= 0) {
+          if (pictures[at].end != end) {
+            pictures[at] = pictures[at].endingAt(end);
+            changed = true;
+          }
+          continue;
+        }
+        final png = r['png'];
+        if (png is! String || png.isEmpty) continue;
+        try {
+          pictures.add(_ConvPicture(
+            start: start,
+            end: end,
+            bytes: base64Decode(png),
+            width: (r['w'] as num?)?.toInt() ?? 0,
+            height: (r['h'] as num?)?.toInt() ?? 0,
+            frameH: (r['frame_h'] as num?)?.toInt() ?? 0,
+          ));
+          changed = true;
+        } catch (_) {}
+      } else {
+        final text = FilmPlans.lineText(codec, r['text'] as String? ?? '');
+        if (text.isEmpty) continue;
+        final had = _text[(start, text)];
+        if (had == null || had.$2 != end) {
+          _text[(start, text)] = (start, end);
+          changed = true;
+        }
+      }
+    }
+    _anchor = reached;
+    if (!changed) return false;
+    if (bitmap) {
+      pictures.sort((a, b) => a.start.compareTo(b.start));
+      // (pictures are big: those long past go, and never more than 60 are kept)
+      pictures.removeWhere((p) => p.end < now - 60000);
+      while (pictures.length > 60) {
+        pictures.removeAt(0);
+      }
+    } else {
+      cues = SubtitleCues([for (final e in _text.entries) SubtitleCue(e.value.$1 / 1000, e.value.$2 / 1000, e.key.$2)]);
+    }
+    return true;
+  }
+
+  /// The picture showing at [ms] of the film, sized for a video [videoH] pixels high.
+  SubPicture? pictureAt(int ms, int videoH) {
+    _ConvPicture? on;
+    for (final p in pictures) {
+      if (p.start > ms) break;
+      if (ms < p.end) on = p;
+    }
+    return on?.shown(videoH);
+  }
+
+  /// The text showing at [ms] of the film.
+  String textAt(int ms) => cues.textAt(ms / 1000);
+
+  /// When what shows next changes after [ms] (ms of the film), or null.
+  int? nextChangeAfter(int ms) {
+    if (!bitmap) {
+      final t = cues.nextChangeAfter(ms / 1000);
+      return t == null ? null : (t * 1000).ceil();
+    }
+    int? next;
+    for (final p in pictures) {
+      for (final t in [p.start, p.end]) {
+        if (t > ms && (next == null || t < next)) next = t;
+      }
+    }
+    return next;
+  }
+}
+
+/// A subtitle picture from the converter: PNG bytes, and where it sits on its frame.
+class _ConvPicture {
+  _ConvPicture({required this.start, required this.end, required this.bytes, required this.width, required this.height, required this.frameH});
+
+  final int start, end; // ms of the film
+  final Uint8List bytes;
+  final int width, height; // on its frame
+  final int frameH; // the frame it was drawn for (1080 for a Blu-ray's)
+
+  _ConvPicture endingAt(int newEnd) => _ConvPicture(start: start, end: newEnd, bytes: bytes, width: width, height: height, frameH: frameH)
+    .._shown = _shown
+    .._shownFor = _shownFor;
+
+  SubPicture? _shown;
+  int? _shownFor;
+
+  /// As the player page draws it: in the video's pixels (a 1080p Blu-ray subtitle on a 4K
+  /// picture is twice as big there). The same object each time, so the page isn't told again.
+  SubPicture shown(int videoH) {
+    if (_shown != null && _shownFor == videoH) return _shown!;
+    final scale = videoH > 0 && frameH > 0 ? videoH / frameH : 1.0;
+    _shownFor = videoH;
+    return _shown = SubPicture(bytes, width: width * scale, height: height * scale);
+  }
 }

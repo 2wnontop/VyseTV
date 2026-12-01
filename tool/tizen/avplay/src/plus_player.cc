@@ -9,7 +9,9 @@
 #include <system_info.h>
 #include <unistd.h>
 
+#include <cstdint>
 #include <sstream>
+#include <variant>
 
 #include "ftpw_video_player_avplay.h"
 #include "log.h"
@@ -184,6 +186,32 @@ int64_t PlusPlayer::Create(const std::string &uri,
     LOG_INFO("[PlusPlayer] Start position: %lld", start_position);
     if (!Seek(player_, start_position)) {
       LOG_INFO("[PlusPlayer] Fail to seek, it's a non-seekable content");
+    }
+  }
+
+  // VyseTV: "vyseBufferConfig" in playerOptions, a map of the player's buffer settings
+  // ("buffering_timeout_in_sec_for_play": 60, ...), set here, before it prepares. The player
+  // takes them only before it prepares, and the plugin's own setBufferConfig can only come
+  // after (the app has no player id until Create returns). A number is read whatever its size:
+  // the app's small numbers arrive as 32 bits, which GetValue's 64-bit read misses.
+  if (const flutter::EncodableMap *options = create_message.player_options()) {
+    auto found = options->find(flutter::EncodableValue("vyseBufferConfig"));
+    if (found != options->end()) {
+      if (const auto *config = std::get_if<flutter::EncodableMap>(&found->second)) {
+        for (const auto &[k, v] : *config) {
+          const auto *key = std::get_if<std::string>(&k);
+          int64_t value = -1;
+          if (const auto *small = std::get_if<int32_t>(&v)) {
+            value = *small;
+          } else if (const auto *big = std::get_if<int64_t>(&v)) {
+            value = *big;
+          }
+          if (key == nullptr || value < 0 || value > INT32_MAX) continue;
+          bool ok = SetBufferConfig(*key, value);
+          LOG_INFO("[PlusPlayer] VyseTV buffer %s = %lld: %s", key->c_str(),
+                   (long long)value, ok ? "set" : "refused");
+        }
+      }
     }
   }
 

@@ -90,7 +90,7 @@ class _VoiceSearchButtonState extends State<VoiceSearchButton> {
         height: s,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: _listening ? VyseColors.accent : Colors.white.withValues(alpha: hovered ? .2 : .1),
+          color: _listening ? VyseColors.accent : VyseColors.ink.withValues(alpha: hovered ? .2 : .1),
         ),
         child: Icon(Icons.mic_rounded, size: s * .56, color: _listening ? Colors.black : VyseColors.text),
       ),

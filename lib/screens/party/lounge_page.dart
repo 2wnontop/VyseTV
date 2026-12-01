@@ -297,11 +297,11 @@ class _LoungePageState extends State<LoungePage> {
         barrierColor: Colors.black.withValues(alpha: .6),
         builder: (context) => AlertDialog(
           backgroundColor: const Color(0xFF0B0D16),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: VyseColors.stroke)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: VyseColors.stroke)),
           title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
-          content: Text(body, style: const TextStyle(color: VyseColors.textDim, height: 1.4)),
+          content: Text(body, style: TextStyle(color: VyseColors.textDim, height: 1.4)),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel', style: TextStyle(color: VyseColors.textDim))),
+            TextButton(onPressed: () => Navigator.pop(context, false), child: Text('Cancel', style: TextStyle(color: VyseColors.textDim))),
             FilledButton(
               style: FilledButton.styleFrom(backgroundColor: _red, foregroundColor: Colors.black),
               onPressed: () => Navigator.pop(context, true),
@@ -485,10 +485,10 @@ class _LoungePageState extends State<LoungePage> {
       barrierColor: Colors.black.withValues(alpha: .6),
       builder: (context) => SimpleDialog(
         backgroundColor: const Color(0xFF0B0D16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: VyseColors.stroke)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: VyseColors.stroke)),
         title: const Text('Slow mode', style: TextStyle(fontWeight: FontWeight.w800)),
         children: [
-          const Padding(
+          Padding(
             padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
             child: Text('How long each person waits between messages. Moderators don\'t wait.', style: TextStyle(color: VyseColors.textDim, fontSize: 13)),
           ),
@@ -498,7 +498,7 @@ class _LoungePageState extends State<LoungePage> {
               child: Row(
                 children: [
                   Expanded(child: Text(n < 60 ? '$n seconds' : (n == 60 ? '1 minute' : '2 minutes'))),
-                  if (_lounge.slow == n) const Icon(Icons.check_rounded, size: 18, color: VyseColors.accent),
+                  if (_lounge.slow == n) Icon(Icons.check_rounded, size: 18, color: VyseColors.accent),
                 ],
               ),
             ),
@@ -530,12 +530,12 @@ class _LoungePageState extends State<LoungePage> {
       builder: (context) => StatefulBuilder(
         builder: (context, set) => AlertDialog(
           backgroundColor: const Color(0xFF0B0D16),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: VyseColors.stroke)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: VyseColors.stroke)),
           title: const Text('Banned people', style: TextStyle(fontWeight: FontWeight.w800)),
           content: SizedBox(
             width: 380,
             child: list.isEmpty
-                ? const Text('Nobody is banned.', style: TextStyle(color: VyseColors.textDim))
+                ? Text('Nobody is banned.', style: TextStyle(color: VyseColors.textDim))
                 : ListView(
                     shrinkWrap: true,
                     children: [
@@ -600,12 +600,12 @@ class _LoungePageState extends State<LoungePage> {
       barrierColor: Colors.black.withValues(alpha: .6),
       builder: (context) => AlertDialog(
         backgroundColor: const Color(0xFF0B0D16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: VyseColors.stroke)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: VyseColors.stroke)),
         title: const Text('Moderation log', style: TextStyle(fontWeight: FontWeight.w800)),
         content: SizedBox(
           width: 420,
           child: list.isEmpty
-              ? const Text('Nothing this week.', style: TextStyle(color: VyseColors.textDim))
+              ? Text('Nothing this week.', style: TextStyle(color: VyseColors.textDim))
               : ListView(
                   shrinkWrap: true,
                   children: [
@@ -618,11 +618,11 @@ class _LoungePageState extends State<LoungePage> {
                               TextSpan(text: e.actor.isEmpty ? 'VyseTV' : e.actor, style: const TextStyle(fontWeight: FontWeight.w800)),
                               TextSpan(text: ' ${words[e.action] ?? e.action} '),
                               if (e.target.isNotEmpty) TextSpan(text: e.target, style: const TextStyle(fontWeight: FontWeight.w800)),
-                              if (e.detail.isNotEmpty) TextSpan(text: '  ${e.detail}', style: const TextStyle(color: VyseColors.textFaint)),
-                              if (e.created != null) TextSpan(text: '  ${chatClock(e.created!)}', style: const TextStyle(color: VyseColors.textFaint)),
+                              if (e.detail.isNotEmpty) TextSpan(text: '  ${e.detail}', style: TextStyle(color: VyseColors.textFaint)),
+                              if (e.created != null) TextSpan(text: '  ${chatClock(e.created!)}', style: TextStyle(color: VyseColors.textFaint)),
                             ],
                           ),
-                          style: const TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.35),
+                          style: TextStyle(fontSize: 13, color: VyseColors.textDim, height: 1.35),
                         ),
                       ),
                   ],
@@ -670,7 +670,7 @@ class _LoungePageState extends State<LoungePage> {
     final nav = Navigator.of(context);
     return Container(
       padding: EdgeInsets.fromLTRB(side - 8, Layout.windowChrome(context) + (phone ? 6 : 14), right - 8, 10),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: VyseColors.stroke)),
       ),
       child: Row(
@@ -679,7 +679,7 @@ class _LoungePageState extends State<LoungePage> {
             IconButton(
               tooltip: 'Back',
               onPressed: () => nav.maybePop(),
-              icon: const Icon(Icons.arrow_back_rounded, color: VyseColors.textDim),
+              icon: Icon(Icons.arrow_back_rounded, color: VyseColors.textDim),
             ),
           const SizedBox(width: 4),
           Icon(loungeIcon(l.topic), size: phone ? 20 : 24, color: VyseColors.accent),
@@ -706,7 +706,7 @@ class _LoungePageState extends State<LoungePage> {
                   maxLines: 1,
                   softWrap: false,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: VyseColors.textDim, fontWeight: FontWeight.w600),
+                  style: TextStyle(fontSize: 12, color: VyseColors.textDim, fontWeight: FontWeight.w600),
                 ),
               ],
             ),
@@ -725,7 +725,7 @@ class _LoungePageState extends State<LoungePage> {
                   final box = context.findRenderObject() as RenderBox?;
                   _moreMenu(box == null ? Offset.zero : box.localToGlobal(box.size.bottomLeft(Offset.zero)));
                 },
-                icon: const Icon(Icons.more_vert_rounded, color: VyseColors.textDim),
+                icon: Icon(Icons.more_vert_rounded, color: VyseColors.textDim),
               ),
             ),
         ],
@@ -766,14 +766,14 @@ class _LoungePageState extends State<LoungePage> {
                 const SizedBox(height: 4),
                 Text(
                   '${l.official ? 'Official · ' : ''}${l.topicName} · ${l.size}/${l.limit} seats${l.here > 0 ? ' · ${l.here} here' : ''}',
-                  style: const TextStyle(fontSize: 13, color: VyseColors.textDim, fontWeight: FontWeight.w600),
+                  style: TextStyle(fontSize: 13, color: VyseColors.textDim, fontWeight: FontWeight.w600),
                 ),
                 if (l.description.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Text(l.description, style: const TextStyle(fontSize: 14, height: 1.45)),
                 ],
                 const SizedBox(height: 14),
-                const Text(
+                Text(
                   'Take a seat to read and post. Messages go after 24 hours, and so does your seat if you send nothing in that time.',
                   style: TextStyle(fontSize: 12.5, height: 1.4, color: VyseColors.textFaint),
                 ),
@@ -851,7 +851,7 @@ class _LoungePageState extends State<LoungePage> {
           // hardly any height left (a phone on its side with the keyboard up): the chat alone
           final cramped = page.maxHeight < 260;
           final body = _detail == null && _error == null
-              ? const Center(child: SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2, color: VyseColors.textDim)))
+              ? Center(child: SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2, color: VyseColors.textDim)))
               : !_seated
               ? _preview(context)
               : Row(
@@ -863,7 +863,7 @@ class _LoungePageState extends State<LoungePage> {
                     if (wide && _showMembers)
                       Container(
                         width: 250,
-                        decoration: const BoxDecoration(
+                        decoration: BoxDecoration(
                           color: Color(0xFF0A0B13),
                           border: Border(left: BorderSide(color: VyseColors.stroke)),
                         ),
@@ -911,7 +911,7 @@ class _Members extends StatelessWidget {
             maxLines: 1,
             softWrap: false,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .7, color: VyseColors.textDim),
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .7, color: VyseColors.textDim),
           ),
         ),
         for (final m in list)
@@ -948,7 +948,7 @@ class _Members extends StatelessWidget {
                     if (m.role == 'owner')
                       const Tooltip(message: 'Owner', child: Icon(Icons.workspace_premium_rounded, size: 15, color: VyseColors.star))
                     else if (m.role == 'mod')
-                      const Tooltip(message: 'Moderator', child: Icon(Icons.shield_rounded, size: 14, color: VyseColors.accent)),
+                      Tooltip(message: 'Moderator', child: Icon(Icons.shield_rounded, size: 14, color: VyseColors.accent)),
                   ],
                 ),
               ),

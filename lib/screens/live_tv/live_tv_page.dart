@@ -447,7 +447,7 @@ class _SourcePicker extends StatelessWidget {
   Widget build(BuildContext context) => PopupMenuButton<CatalogSource>(
         tooltip: 'Where to look for portals',
         color: VyseColors.surfaceHi,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: VyseColors.stroke)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: VyseColors.stroke)),
         onSelected: iptv.setScrapeSource,
         itemBuilder: (_) => [
           for (final s in CatalogSource.values)
@@ -512,7 +512,7 @@ class _PortalCard extends StatelessWidget {
                   tooltip: 'Rename',
                   visualDensity: VisualDensity.compact,
                   onPressed: () => _rename(context),
-                  icon: const Icon(Icons.edit_outlined, size: 18, color: VyseColors.textFaint),
+                  icon: Icon(Icons.edit_outlined, size: 18, color: VyseColors.textFaint),
                 ),
                 // the login in one line, to paste into another app or send to someone
                 IconButton(
@@ -528,7 +528,7 @@ class _PortalCard extends StatelessWidget {
                       icon: Icons.copy_rounded,
                     );
                   },
-                  icon: const Icon(Icons.copy_rounded, size: 18, color: VyseColors.textFaint),
+                  icon: Icon(Icons.copy_rounded, size: 18, color: VyseColors.textFaint),
                 ),
                 IconButton(
                   tooltip: fav ? 'Unfavorite' : 'Favorite',
@@ -556,7 +556,7 @@ class _FavoriteRow extends StatelessWidget {
       builder: (context, hovered, _) => AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: Colors.white.withValues(alpha: hovered ? .06 : 0)),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: VyseColors.ink.withValues(alpha: hovered ? .06 : 0)),
         child: Row(children: [
           Container(
             width: 56,
@@ -571,7 +571,7 @@ class _FavoriteRow extends StatelessWidget {
               Text(channel.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
               if (channel.from != null && channel.from!.isNotEmpty) ...[
                 const SizedBox(height: 2),
-                Text(channel.from!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: VyseColors.textDim)),
+                Text(channel.from!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: VyseColors.textDim)),
               ],
             ]),
           ),
@@ -600,7 +600,7 @@ class _PlaylistCard extends StatelessWidget {
         trailing: IconButton(
           tooltip: 'Delete',
           onPressed: () => iptv.deleteM3uPlaylist(playlist.id),
-          icon: const Icon(Icons.delete_outline_rounded, size: 19, color: VyseColors.textFaint),
+          icon: Icon(Icons.delete_outline_rounded, size: 19, color: VyseColors.textFaint),
         ),
       );
 }

@@ -29,6 +29,10 @@ const _phases = <(String, int)>[
   ('lib/screens/home/continue_watching.dart', 2),
   ('lib/screens/home/up_next.dart', 2), // (no controls: what Continue watching's Up next cards show)
   ('lib/widgets/hero_carousel.dart', 2),
+  // the TV look's components (TV Material 3), drawn on the kit: phase 2's cards and buttons
+  ('lib/widgets/tv.dart', 2),
+  // the phone and PC look's components (Material 3), drawn on the kit: phase 2's controls
+  ('lib/widgets/m3.dart', 2),
   ('lib/widgets/music_widgets.dart', 2),
   ('lib/screens/live_tv/live_tv_widgets.dart', 2),
   ('lib/widgets/audiobook_widgets.dart', 2),
