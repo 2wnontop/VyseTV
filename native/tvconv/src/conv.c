@@ -73,6 +73,7 @@ struct conv {
   int64_t *bound_ts; /* segment n's first keyframe, in the video's time base (by_dts: decode time) */
   int64_t *bound_us; /* segment n's start on the film's clock (µs); bound_us[nseg] = its end */
   int indexed, by_dts;
+  int make_dts;      /* the container keeps no decode times (Matroska, AVI): they are made here */
   int64_t origin_us; /* the film's clock starts here (its first timestamp) */
   double duration;
   double max_seg;
@@ -361,7 +362,9 @@ static int emit_video(conv *c, int count) {
    * a few frames, never above its own presentation time, never going back */
   while (count-- > 0 && c->nvwin > 0) {
     AVPacket *p = c->vwin[0];
-    if (p->dts == AV_NOPTS_VALUE) {
+    /* (what FFmpeg gives as a Matroska packet's decode time is its presentation time again,
+     * which goes back at every B-frame: made here instead) */
+    if (p->dts == AV_NOPTS_VALUE || c->make_dts) {
       int64_t m = p->pts;
       for (int i = 1; i < c->nvwin; i++)
         if (c->vwin[i]->pts != AV_NOPTS_VALUE && c->vwin[i]->pts < m) m = c->vwin[i]->pts;
@@ -369,6 +372,9 @@ static int emit_video(conv *c, int count) {
       if (p->pts != AV_NOPTS_VALUE && dts > p->pts) dts = p->pts;
       if (c->last_dts != AV_NOPTS_VALUE && dts <= c->last_dts) dts = c->last_dts + 1;
       p->dts = dts;
+    } else if (c->last_dts != AV_NOPTS_VALUE && p->dts <= c->last_dts) {
+      /* (a file's own decode times that stand still or go back: never to the muxer like that) */
+      p->dts = c->last_dts + 1;
     }
     if (p->pts == AV_NOPTS_VALUE) p->pts = p->dts;
     c->last_dts = p->dts;
@@ -1431,6 +1437,10 @@ conv *conv_open(const char *id, const char *url, const jv *plan, char **err) {
   if (plan_segments(c, target) < 0) {
     *err = json_error("could not plan the film's segments (no duration?)");
     goto fail;
+  }
+  {
+    const char *fmt = f->iformat ? f->iformat->name : "";
+    c->make_dts = strstr(fmt, "matroska") != NULL || strstr(fmt, "avi") != NULL;
   }
   /* (where the index was loaded from: back to the start for the first segment) */
   av_seek_frame(f, c->vidx, vs->start_time != AV_NOPTS_VALUE ? vs->start_time : 0, AVSEEK_FLAG_BACKWARD);
