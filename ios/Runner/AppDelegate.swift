@@ -36,5 +36,9 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "MpvAudioListenerPlugin") {
       MpvAudioPlayerPlugin.registerListener(with: registrar)
     }
+    // VyseTV: music and audiobooks on the lock screen and in Control Center (NowPlayingCenter)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "VyseNowPlaying") {
+      NowPlayingCenter.register(with: registrar)
+    }
   }
 }

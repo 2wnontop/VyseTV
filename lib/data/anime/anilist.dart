@@ -212,6 +212,8 @@ class AnimeEpisode {
     this.upcoming = false,
     this.tvdbId,
     this.absolute,
+    this.tvdbSeason,
+    this.tvdbEpisode,
   });
   final int number;
   final String title;
@@ -226,6 +228,11 @@ class AnimeEpisode {
   /// how Trakt, which has no anime ids, finds it.
   final int? tvdbId;
   final int? absolute;
+
+  /// Its season and number in that season on TheTVDB, whose seasons TMDB's mostly follow: where
+  /// anime_tmdb.dart looks when air dates don't settle it.
+  final int? tvdbSeason;
+  final int? tvdbEpisode;
 }
 
 /// What AniList doesn't keep: every episode's title, synopsis and still, plus 16:9 fan art for
@@ -274,6 +281,8 @@ class AnimeExtras {
               upcoming: aired != null && aired.isAfter(now),
               tvdbId: int.tryParse('${v['tvdbId'] ?? ''}'),
               absolute: int.tryParse('${v['absoluteEpisodeNumber'] ?? ''}'),
+              tvdbSeason: int.tryParse('${v['seasonNumber'] ?? ''}'),
+              tvdbEpisode: int.tryParse('${v['episodeNumber'] ?? ''}'),
             );
           }
           final images = ((j['images'] as List?) ?? const []).cast<Map>();

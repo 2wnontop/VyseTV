@@ -347,6 +347,9 @@ class MpvPlayerCore: MpvPlayerCoreBase {
 
     let windowVisible = window?.occlusionState.contains(.visible) ?? true
     if !windowVisible && !layerHiddenForOcclusion {
+      // VyseTV: automatic picture-in-picture goes first; the video then plays on in its window
+      delegate?.playerWindowHidden()
+      if isPipActive { return }
       MpvLog.debug("[MpvPlayerCore] Window occluded - hiding video layer")
       setContainerHidden(true)
       layerHiddenForOcclusion = true

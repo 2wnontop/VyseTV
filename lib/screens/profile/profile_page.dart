@@ -41,7 +41,7 @@ import 'recent_playbacks.dart';
 import '../../data/usenet/usenet.dart' show Usenet;
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../core/accent.dart';
@@ -1423,6 +1423,30 @@ class _SidewaysRow extends StatelessWidget {
   );
 }
 
+/// Settings → Playback, on a phone, tablet or Mac: a playing video goes into a small window
+/// by itself when you leave it (mpv/extras/pip.dart), or not.
+class _AutoPipRow extends StatelessWidget {
+  const _AutoPipRow();
+
+  static bool get offered =>
+      !kIsWeb &&
+      !PlatformDetector.isTV() &&
+      (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.macOS);
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: AppSettings.autoPip,
+    builder: (context, on, _) => _Row(
+      title: 'Picture-in-picture when you leave',
+      subtitle: defaultTargetPlatform == TargetPlatform.macOS
+          ? "A playing video carries on in a small window when VyseTV's window is covered, minimised or hidden. "
+                'Off: it stays where it is'
+          : 'A playing video carries on in a small window when you go to the home screen. Off: it stays in the app',
+      trailing: _Switch(value: on, onChanged: AppSettings.autoPip.set),
+    ),
+  );
+}
+
 /// Settings → Appearance, on a TV: the lean way of drawing (core/lean.dart), on or off.
 class _LeanRow extends StatelessWidget {
   const _LeanRow();
@@ -1749,6 +1773,7 @@ class _PlaybackTab extends StatelessWidget {
         title: 'Player',
         children: [
           if (PlayerEngine.offered) const _EngineRow(),
+          if (_AutoPipRow.offered) const _AutoPipRow(),
           // (a Samsung TV: what it can't play as it is goes through the converter in the app)
           if (TizenTv.isTv)
             _Row(

@@ -55,12 +55,18 @@ List<SubtitleTrack> inLanguage(Iterable<SubtitleTrack> tracks, String lang) {
 }
 
 /// Every provider at once, deduplicated, the Settings language first, then by language.
-Future<List<SubtitleTrack>> fetchSubtitles(Media media, {int? season, int? episode}) async {
-  final q = _Query(media.id, media.isTv, season, episode);
+Future<List<SubtitleTrack>> fetchSubtitles(Media media, {int? season, int? episode}) =>
+    fetchSubtitlesFor(media.id, tv: media.isTv, season: season, episode: episode);
+
+/// The same, for a TMDB title known by its id alone (an anime episode found on TMDB,
+/// data/anime/anime_tmdb.dart).
+Future<List<SubtitleTrack>> fetchSubtitlesFor(int tmdbId, {required bool tv, int? season, int? episode}) async {
+  final q = _Query(tmdbId, tv, season, episode);
   final batches = await Future.wait([
     _vdrk(q),
     _openSubtitles(q),
     _movy(q),
+    _cineSrc(q),
     _subtitleCat(q),
     _cinejoy(q),
   ].map((f) => f.catchError((Object _) => <SubtitleTrack>[])));
@@ -82,13 +88,53 @@ Future<List<SubtitleTrack>> fetchSubtitles(Media media, {int? season, int? episo
   return all;
 }
 
-/// The subtitle text, translated first when the track is a machine translation.
+/// The subtitle text, translated first when the track is a machine translation, without the
+/// sites' advertising lines ([withoutAds]).
 Future<String> fetchSubtitleContent(SubtitleTrack track) async {
   final mark = track.url.indexOf('#tl=');
   final url = mark < 0 ? track.url : track.url.substring(0, mark);
-  final text = _decode(await _download(url, track.headers), track.lang);
+  final text = withoutAds(_decode(await _download(url, track.headers), track.lang));
   if (mark < 0) return text;
   return _translateSrt(text, Uri.decodeComponent(track.url.substring(mark + 4)));
+}
+
+/// What subtitle sites and rippers put in a file besides the film's lines: "Subtitles by…",
+/// "Support us and become VIP member", "Watch free movies at…", a Telegram channel.
+final _adWords = RegExp(
+  r'\b(?:opensubtitles|subscene|yify|yts|addic7ed|subtitles?\s+(?:by|ripped|synced|downloaded|provided)|'
+  r'sync(?:ed)?\s+(?:and|&)\s+correct(?:ed|ions)?|advertise\s+your|become\s+(?:a\s+)?vip|support\s+us\s+and|livestream|'
+  r'watch\s+(?:all\s+(?:sports|movies|matches)|free|online|full\s+(?:movies?|episodes?))|for\s+free\s+at|'
+  r'download\s+(?:the\s+)?app|telegram\s+channel|join\s+(?:our|us\s+on)\s+telegram)\b',
+  caseSensitive: false,
+);
+final _webAddress = RegExp(r'(?:https?://|www\.)|\b[\w-]+\.(?:com|org|net|tv|to|io|me|cc|xyz|site)\b', caseSensitive: false);
+
+/// [text] (SubRip or WebVTT) without the cues that are advertising. A cue goes when it says one
+/// of [_adWords] and either names a web address or is among the file's first or last three:
+/// that is where the credits and the ads sit, and a film's own line that happens to say
+/// "livestream" mid-film stays.
+String withoutAds(String text) {
+  final normalized = text.replaceAll('\r\n', '\n');
+  if (!_adWords.hasMatch(normalized)) return text;
+  final blocks = normalized.split(RegExp(r'\n{2,}'));
+  final cues = [
+    for (var i = 0; i < blocks.length; i++)
+      if (blocks[i].contains('-->')) i,
+  ];
+  if (cues.isEmpty) return text;
+  final drop = <int>{};
+  for (var k = 0; k < cues.length; k++) {
+    final lines = blocks[cues[k]].split('\n');
+    final at = lines.indexWhere((l) => l.contains('-->'));
+    final said = lines.skip(at + 1).join(' ');
+    if (!_adWords.hasMatch(said)) continue;
+    if (_webAddress.hasMatch(said) || k < 3 || k >= cues.length - 3) drop.add(cues[k]);
+  }
+  if (drop.isEmpty) return text;
+  return [
+    for (var i = 0; i < blocks.length; i++)
+      if (!drop.contains(i)) blocks[i],
+  ].join('\n\n');
 }
 
 /// A subtitle file's bytes. Cinejoy's relay asks for names with a "+" in them unescaped, which
@@ -230,6 +276,32 @@ Future<List<SubtitleTrack>> _movy(_Query q) async {
       if (item['url'] is String)
         _track('movy-${item['id'] ?? i}', 'Movy', (item['language'] ?? item['display'] ?? 'en') as String, item['url'] as String,
             release: (item['release'] ?? item['fileName'] ?? '') as String, format: '${item['format'] ?? 'srt'}'),
+  ];
+}
+
+/// CineSrc's subtitle search (subs.bright67.online), by TMDB id: SubRip, WebVTT and SubStation
+/// files (it serves OpenSubtitles' among others, converted on request).
+Future<List<SubtitleTrack>> _cineSrc(_Query q) async {
+  final url = 'https://subs.bright67.online/search?id=${q.id}${q.isEpisode ? '&season=${q.season}&episode=${q.episode}' : ''}';
+  final list = await _json(url, headers: const {'Referer': 'https://cinesrc.st/'}, seconds: 5);
+  if (list is! List) return const [];
+  return [
+    for (final (i, item) in list.whereType<Map>().indexed)
+      if ((item['url'] ?? item['r2Url']) is String)
+        if (const {'', 'srt', 'vtt', 'ass', 'ssa'}.contains('${item['format'] ?? ''}'.toLowerCase()))
+          () {
+            final file = (item['url'] ?? item['r2Url']) as String;
+            final said = '${item['format'] ?? ''}'.toLowerCase();
+            final format = said == 'ssa' ? 'ass' : (said.isNotEmpty ? said : (file.toLowerCase().contains('.vtt') ? 'vtt' : 'srt'));
+            // (the release it was made for; SDH and machine-translated said in it, as the menu reads them)
+            final release = [
+              '${item['release'] ?? item['fileName'] ?? item['media'] ?? ''}'.trim(),
+              if (item['isHearingImpaired'] == true) 'SDH',
+              if (item['isMachineTranslated'] == true) '(machine translated)',
+            ].where((x) => x.isNotEmpty).join(' ');
+            return _track('cinesrc-${item['id'] ?? i + 1}', 'CineSrc', (item['language'] ?? item['display'] ?? 'en') as String, file,
+                release: release, format: format);
+          }(),
   ];
 }
 

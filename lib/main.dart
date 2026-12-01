@@ -7,6 +7,7 @@ import 'data/sources/addons.dart' show Addons;
 import 'data/sources/badges.dart' show Badges;
 import 'data/audiobooks/audiobook_player.dart' show AudiobookPlayer;
 import 'data/discord/discord_presence.dart' show DiscordPresence;
+import 'data/playback/now_playing.dart';
 import 'data/manga/manga_library.dart' show MangaFavorites, MangaHistory;
 import 'data/party/alerts.dart' show PartyAlerts;
 import 'data/party/dms.dart' show Dms;
@@ -132,6 +133,8 @@ Future<void> main() async {
   Voice.start();
   WatchParty.start();
   PartyMusic.start();
+  // music and audiobooks in the media notification and on the lock screen (phones and tablets)
+  NowPlaying.start();
   PartyLive.start();
   unawaited(PartyAlerts.start());
   await AccountSync.initialize([

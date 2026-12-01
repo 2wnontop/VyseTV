@@ -11,6 +11,8 @@
     <!-- keeps voice going in the background (a "You're in a voice call" notification) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <!-- music and audiobooks playing on with the screen off or the app closed (nowplaying/) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <!-- The updater: Android's installer is asked to install the new version (the person confirms) -->
@@ -59,6 +61,18 @@
             android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
             android:foregroundServiceType="microphone"
             android:exported="false" />
+        <!-- Music and audiobooks outside the app on phones and tablets: the media notification,
+             the lock screen, headset, Bluetooth, car and watch buttons (nowplaying/). Exported:
+             those controllers are other apps and the system, bound through Media3's session. -->
+        <service
+            android:name=".nowplaying.NowPlayingService"
+            android:foregroundServiceType="mediaPlayback"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService"/>
+                <action android:name="android.media.browse.MediaBrowserService"/>
+            </intent-filter>
+        </service>
         <!-- The updater's downloaded APK, readable by the installer only -->
         <provider
             android:name=".UpdateFileProvider"

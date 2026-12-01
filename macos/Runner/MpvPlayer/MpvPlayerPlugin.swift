@@ -155,26 +155,20 @@ class MpvPlayerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, MpvPluginS
       pipController?.stopPip()
       result(nil)
     case "setAutoPipReady":
+      // VyseTV: automatic picture-in-picture starts when the player's window goes out of sight
+      // (playerWindowHidden), no longer whenever another app is clicked: with two screens the
+      // video was taken off the one it played on while still in full view (a user streaming
+      // to a friend on a second monitor, 2026-12-01). Settings > Playback turns it off.
       if let args = call.arguments as? [String: Any], let ready = args["ready"] as? Bool {
         autoPipEnabled = ready
         let pip = ensurePipController()
         pip.setAutoStart(ready)
+        NotificationCenter.default.removeObserver(
+          self, name: NSApplication.didBecomeActiveNotification, object: nil)
         if ready {
-          NotificationCenter.default.removeObserver(
-            self, name: NSApplication.didResignActiveNotification, object: nil)
-          NotificationCenter.default.addObserver(
-            self, selector: #selector(appDidResignActive),
-            name: NSApplication.didResignActiveNotification, object: nil)
-          NotificationCenter.default.removeObserver(
-            self, name: NSApplication.didBecomeActiveNotification, object: nil)
           NotificationCenter.default.addObserver(
             self, selector: #selector(appDidBecomeActive),
             name: NSApplication.didBecomeActiveNotification, object: nil)
-        } else {
-          NotificationCenter.default.removeObserver(
-            self, name: NSApplication.didResignActiveNotification, object: nil)
-          NotificationCenter.default.removeObserver(
-            self, name: NSApplication.didBecomeActiveNotification, object: nil)
         }
       }
       result(nil)
@@ -221,15 +215,16 @@ class MpvPlayerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, MpvPluginS
     result?(["success": true])
   }
 
-  /// App resigned active — auto-enter PiP if enabled and playing
-  @objc private func appDidResignActive() {
+  /// The player's window went out of sight while a video plays: into picture-in-picture, if
+  /// automatic PiP is on.
+  func playerWindowHidden() {
     guard autoPipEnabled,
       let pc = playerCore,
       !pc.isPipActive,
       !pc.isPaused,
       pipController?.autoPipEnabled == true
     else { return }
-    MpvLog.debug("[MpvPlayerPlugin] Auto-PiP: app resigned active, entering PiP")
+    MpvLog.debug("[MpvPlayerPlugin] Auto-PiP: the window is out of sight, entering PiP")
     enterPip(manual: false)
   }
 
@@ -298,8 +293,6 @@ class MpvPlayerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, MpvPluginS
       }
       self.pipController = nil
       self.autoPipEnabled = false
-      NotificationCenter.default.removeObserver(
-        self, name: NSApplication.didResignActiveNotification, object: nil)
       NotificationCenter.default.removeObserver(
         self, name: NSApplication.didBecomeActiveNotification, object: nil)
       self.playerCore?.dispose()

@@ -27,6 +27,7 @@ import '../../data/usenet/usenet_engine.dart';
 import '../../data/usenet/usenet_play.dart';
 import '../../data/usenet/usenet_stats.dart' show UsenetDiagnostics, UsenetStartupTrace;
 import '../../data/anime/anime_sources.dart';
+import '../../data/anime/anime_tmdb.dart';
 import '../../data/playback/intro_db.dart';
 import '../../data/party/party.dart' show PartyPresence;
 import '../../data/party/rooms.dart' show Rooms;
@@ -509,6 +510,8 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
   List<PlayerChapter> _chapters = const []; // the file's chapters, for the rail
   Duration? _resumeOverride; // switching source mid-video: carry on from here
   List<sub.SubtitleTrack> _addonSubs = const []; // your subtitle addons' files for this video
+  List<sub.SubtitleTrack> _siteSubs = const []; // anime: the subtitle sites', by the episode's place on TMDB
+  int? _siteSubsFor; // the load they were asked for (once each)
   String? _torrent; // info hash of the torrent playing (through our engine)
 
   // A Usenet release playing through this device's Usenet engine (lib/data/usenet): its session
@@ -1961,6 +1964,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     });
     _animeStreams.clear();
     _addonSubs = const [];
+    _siteSubs = const [];
     _subFailed.clear();
     _partySubFor = null;
     _partySubExact = false;
@@ -2220,13 +2224,38 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     return [...l[0], ...l[1]];
   }
 
-  /// Anime: the addons' files join the servers' in the merged menu as they arrive.
+  /// Anime: the addons' files join the servers' in the merged menu as they arrive, and so do
+  /// the subtitle sites' ([_fetchSiteSubs]).
   void _fetchAddonSubs(int id) {
     _addonSubtitles(_ep).then((l) {
       if (!mounted || id != _loadId || l.isEmpty) return;
       _addonSubs = l;
       if (_sources.isNotEmpty && _source < _sources.length) _useAnimeExtras(_sources[_source], id);
     });
+    _fetchSiteSubs(id);
+  }
+
+  /// Anime: the subtitle sites' files (OpenSubtitles and the rest, asked by TMDB's numbers), once
+  /// the episode is found on TMDB (data/anime/anime_tmdb.dart): AniList counts a cour's episodes
+  /// from 1, TMDB by seasons of the whole show.
+  void _fetchSiteSubs(int id) {
+    final a = widget.anime?.anime;
+    if (a == null || _siteSubsFor == id) return;
+    _siteSubsFor = id;
+    final n = _ep?.number ?? 1;
+    unawaited(() async {
+      try {
+        final spot = await AnimeTmdb.find(a, n);
+        SubLog.line(spot == null ? 'ANIME on TMDB: episode $n not found' : 'ANIME on TMDB: episode $n is $spot');
+        if (spot == null || !mounted || id != _loadId) return;
+        final l = await sub.fetchSubtitlesFor(spot.tmdbId, tv: !spot.movie, season: spot.season, episode: spot.episode);
+        if (!mounted || id != _loadId || l.isEmpty) return;
+        _siteSubs = l;
+        if (_sources.isNotEmpty && _source < _sources.length) _useAnimeExtras(_sources[_source], id);
+      } catch (e) {
+        SubLog.line('ANIME on TMDB: $e');
+      }
+    }());
   }
 
   /// Peers and speed for the torrent playing, once a second, for the line under the spinner.
@@ -3007,6 +3036,10 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
       }
     }
     for (final t in _addonSubs) {
+      if (seen.add(t.url)) all.add(t);
+    }
+    // (the sites' last: the servers' own are timed to the video playing; these fill in languages)
+    for (final t in _siteSubs) {
       if (seen.add(t.url)) all.add(t);
     }
     _loadSubtitles(id, all);

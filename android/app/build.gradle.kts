@@ -401,6 +401,9 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
     implementation("androidx.media3:media3-common:$media3Version")
+    // VyseTV: music and audiobooks on phones and tablets: the media notification, lock screen,
+    // headset and Bluetooth buttons, and playing on in the background (nowplaying/)
+    implementation("androidx.media3:media3-session:$media3Version")
     implementation("androidx.media3:media3-datasource-cronet:$media3Version")
     implementation("org.chromium.net:cronet-embedded:143.7445.0")
     // VyseTV: Settings > Playback > Network > Encrypted DNS (EncryptedDns.kt): Media3 fetches over

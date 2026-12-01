@@ -6,6 +6,7 @@
 // window itself becomes the small player: borderless, always on top, in the
 // corner of the screen, draggable; it goes back to how it was on exit.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -14,6 +15,7 @@ import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../core/platform/tizen_tv.dart';
+import '../../data/app_settings.dart';
 
 abstract final class Pip {
   static const _channel = MethodChannel('vyse/pip');
@@ -75,11 +77,28 @@ abstract final class Pip {
   }
 
   /// While playing, going home shrinks the video instead of stopping it (Android and iOS
-  /// handle this themselves once told the player is ready).
+  /// handle this themselves once told the player is ready; a Mac when the player's window goes
+  /// out of sight). Only with Settings' "Picture-in-picture when you leave" on (on unless
+  /// turned off); turned off or on while the player is open, it is said again at once.
   static Future<void> setAutoReady(bool ready, {int width = 16, int height = 9}) async {
     if (!_system || !(await isSupported())) return;
+    _autoAsked = (ready: ready, width: width, height: height);
+    if (!_followingSetting) {
+      _followingSetting = true;
+      AppSettings.autoPip.addListener(() {
+        final asked = _autoAsked;
+        if (asked != null) unawaited(_sayAuto(asked.ready, asked.width, asked.height));
+      });
+    }
+    await _sayAuto(ready, width, height);
+  }
+
+  static ({bool ready, int width, int height})? _autoAsked;
+  static bool _followingSetting = false;
+
+  static Future<void> _sayAuto(bool ready, int width, int height) async {
     try {
-      await _channel.invokeMethod('setAutoPipReady', {'ready': ready, 'width': width, 'height': height});
+      await _channel.invokeMethod('setAutoPipReady', {'ready': ready && AppSettings.autoPip.value, 'width': width, 'height': height});
     } catch (_) {}
   }
 

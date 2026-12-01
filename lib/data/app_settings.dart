@@ -219,6 +219,10 @@ class AppSettings {
   // A phone or tablet: the player turns the screen sideways as it opens (off: it goes the way
   // the device is held)
   static final playSideways = Setting<bool>('device.playSideways', true);
+  // A phone, tablet or Mac: a playing video goes on in a small window when you leave it (a
+  // phone's home screen; a Mac's window covered, minimised or hidden). Off: it stays in the
+  // app. Read by Pip (mpv/extras/pip.dart).
+  static final autoPip = Setting<bool>('device.autoPip', true);
   static final volumeLevelling = Setting<bool>('play.levelling', false);
   static final upscaler = Setting<String>('play.upscaler', 'none');
   static final ambientLight = Setting<bool>('play.ambient', false);
@@ -291,7 +295,7 @@ class AppSettings {
         subtitleLanguage, autoSyncSubtitles, subtitleSize, subtitleColor,
         subtitleBackground, subtitleFont, subtitleBold, subtitleItalic, subtitleBackColor, subtitleOutline, subtitleOutlineColor,
         subtitleShadow, subtitleShadowColor, subtitleBlur, subtitleSpacing, subtitleTop, subtitleLift, subtitleOnPicture, subtitleAss,
-        audioDelayMs, audioPassthrough, audioChannels, hdrOutput, matchRefreshRate, playerEngine, mpvHandOver, tvConverter, videoDecoding, leanMotion, frameTiming, renderer, pictureShape, playSideways, volumeLevelling,
+        audioDelayMs, audioPassthrough, audioChannels, hdrOutput, matchRefreshRate, playerEngine, mpvHandOver, tvConverter, videoDecoding, leanMotion, frameTiming, renderer, pictureShape, playSideways, autoPip, volumeLevelling,
         upscaler, ambientLight, partyLibrary, musicAutoplay, debridProvider, debridOn, updateAuto, updateSkipped, addonsRefreshed,
         torrentMemory, torrentPreload, torrentConnections, torrentUpload, torrentTrackers, publicTrackers, myListGrid, myListSort, partyMembers, partySounds, partyMuted, animeAdult, animeAudio,
         usenetAllowPrivate, usenetSearchUserAgent, usenetDownloadUserAgent, usenetFallback, usenetFallbackMax, usenetHoleFilling, usenetMaxMissing,

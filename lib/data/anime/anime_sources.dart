@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:pointycastle/export.dart' as pc;
 
 import 'anilist.dart';
@@ -25,9 +26,21 @@ import '../subtitles/subtitles.dart' show SubtitleTrack, subtitleTrack;
 /// * MegaPlay / MegaPlay Dub: megaplay.buzz, by AniList id. AES-encrypted stream URL, subtitles,
 ///   and intro/outro markers.
 ///
+/// Added 1 Dec 2026:
+/// * AniZone: anizone.to, by title. One stream with the dubs beside the Japanese (it starts in
+///   Japanese) and SubStation subtitles in up to 15 languages.
+/// * ANV / ANV Dub: anv.to, by AniList id (with the cookie its pages hand out). Subtitles.
+/// * KickAssAnime: kaa.lt, by title; plays from krussdomi.com. Dubs beside the Japanese, as
+///   AniZone; subtitles.
+/// * ZokoAnime / ZokoAnime Dub: zokoanime.video, by MyAnimeList id. English subtitles.
+/// * Aniflix / Aniflix Dub: api.aniflix.uno, by AniList id: the sites it gathers that play
+///   straight (AniKoto, MegaPlay's files; AniPM, for the dub).
+///
 /// Gone, or now only letting their own pages in (left that way):
 /// TryEmbed and VidNest (signed requests and one-time nonces), AniDB (its site
 /// was replaced), AniNeko and Dulo (down), Luna, AniHQ and ani.pm (Cloudflare's browser check).
+/// Through Aniflix, ReAnime's files fail in its own relay and KickAssAnime's and AnimeOnsen's
+/// (a DASH stream) are refused; KickAssAnime is asked directly instead.
 class AnimeServer {
   const AnimeServer(this.name, this._fetch, {required this.note, this.audio, this.adult = false, this.subtitles = false});
   final String name;
@@ -69,6 +82,16 @@ const animeServers = [
   AnimeServer('123Anime Dub', _tanukiDub, note: 'English dub', audio: 'English'),
   AnimeServer('AnimeHeaven', _sora, note: 'Japanese audio'),
   AnimeServer('DesiDubAnime', _tora, note: 'Hindi dub', audio: 'Hindi'),
+  AnimeServer('AniZone', _aniZone, note: 'Japanese audio · more languages · subtitles', subtitles: true),
+  AnimeServer('ANV', _anvSub, note: 'Japanese audio · subtitles', subtitles: true),
+  AnimeServer('ANV Dub', _anvDub, note: 'English dub · subtitles', audio: 'English', subtitles: true),
+  AnimeServer('KickAssAnime', _kickAss, note: 'Japanese audio · more languages · subtitles', subtitles: true),
+  AnimeServer('ZokoAnime', _zokoSub, note: 'Japanese audio · English subtitles', subtitles: true),
+  AnimeServer('ZokoAnime Dub', _zokoDub, note: 'English dub', audio: 'English'),
+  // (Aniflix's sub is MegaPlay's own files: after the rest; its subtitles are MegaPlay's too, so
+  // not asked for in the background)
+  AnimeServer('Aniflix', _aniflixSub, note: 'Japanese audio · subtitles'),
+  AnimeServer('Aniflix Dub', _aniflixDub, note: 'English dub', audio: 'English'),
   // ReCloud last: its CDN is slow and its separate audio rendition often stalls
   AnimeServer('ReCloud', _kitsuneSub, note: 'Japanese audio · subtitles', subtitles: true),
   AnimeServer('ReCloud Dub', _kitsuneDub, note: 'English dub', audio: 'English', subtitles: true),
@@ -102,14 +125,16 @@ Future<String> _get(String url, {String? referer, Map<String, String> headers = 
   return utf8.decode(r.bodyBytes, allowMalformed: true);
 }
 
-StreamSource _source(String server, String url, String referer, String origin, {String? audio, List<({String label, String url})> qualities = const []}) =>
+/// [extra]: more the host wants with each request (ANV's cookie).
+StreamSource _source(String server, String url, String referer, String origin,
+        {String? audio, List<({String label, String url})> qualities = const [], Map<String, String> extra = const {}}) =>
     StreamSource(
       url: url,
       server: server,
       quality: '',
       referrer: referer,
       userAgent: _ua,
-      headers: {'Referer': referer, 'Origin': origin, 'User-Agent': _ua},
+      headers: {'Referer': referer, 'Origin': origin, 'User-Agent': _ua, ...extra},
       hls: !url.contains('.mp4'),
       audio: audio,
       qualities: qualities,
@@ -118,9 +143,19 @@ StreamSource _source(String server, String url, String referer, String origin, {
 /// "English (full subtitles [9volt])", "French - Track 10 (FRE)", "Portuguese (Brazilian)": the
 /// language is the first word; the rest says which file it is (full, signs & songs, a fansub
 /// group, a region), tidied into the release name the subtitles menu shows.
-SubtitleTrack _subtitle(String id, String server, String label, String url) {
+///
+/// [site]: the server's own address, asked with each file as its player asks: MegaPlay's and
+/// ReCloud's subtitle hosts answer 403 to anything without it (2026-12-01: none of MegaPlay's
+/// loaded). [extra]: more it wants (ANV's cookie).
+SubtitleTrack _subtitle(String id, String server, String label, String url,
+    {String? site, String format = 'vtt', Map<String, String> extra = const {}}) {
   final lang = label.split(RegExp(r'[\s(\[,-]')).first;
-  return subtitleTrack(id, server, lang.isEmpty ? 'English' : lang, url, release: _kind(label.substring(lang.length)), format: 'vtt');
+  // ("Portuguese (- Portuguese(Brazil))": the language once, "Brazil" the rest)
+  final parts = _kind(label.substring(lang.length)).split(' · ')..removeWhere((p) => p.toLowerCase() == lang.toLowerCase());
+  return subtitleTrack(id, server, lang.isEmpty ? 'English' : lang, url,
+      release: parts.where((p) => p.isNotEmpty).join(' · '),
+      format: format,
+      headers: {if (site != null) ...{'Referer': '$site/', 'Origin': site, 'User-Agent': _ua}, ...extra});
 }
 
 /// "(full subtitles [9volt])" → "Full subtitles · 9volt"; "- Track 10 (FRE)" → "".
@@ -170,7 +205,7 @@ Future<AnimeStream?> _recloudFetch(String server, Anime a, int episode, {require
     subtitles: [
       for (final (i, t) in ((data['tracks'] as List?) ?? const []).whereType<Map>().indexed)
         if (t['kind'] != 'thumbnails' && '${t['file'] ?? ''}'.isNotEmpty)
-          _subtitle('${server.toLowerCase()}-$i', server, '${t['label'] ?? 'English'}', abs('${t['file']}')),
+          _subtitle('${server.toLowerCase()}-$i', server, '${t['label'] ?? 'English'}', abs('${t['file']}'), site: _recloud),
     ],
     segments: [?_segment(data['intro'], SegmentKind.intro), ?_segment(data['outro'], SegmentKind.credits)],
   );
@@ -474,7 +509,7 @@ Future<AnimeStream?> _megaFetch(String server, Anime a, int episode, String cat)
     subtitles: [
       for (final (i, t) in ((data['tracks'] as List?) ?? const []).whereType<Map>().indexed)
         if (t['kind'] != 'thumbnails' && '${t['file'] ?? ''}'.isNotEmpty)
-          _subtitle('${server.toLowerCase().replaceAll(' ', '-')}-$i', server, '${t['label'] ?? 'English'}', '${t['file']}'),
+          _subtitle('${server.toLowerCase().replaceAll(' ', '-')}-$i', server, '${t['label'] ?? 'English'}', '${t['file']}', site: domain),
     ],
     segments: [?_segment(data['intro'], SegmentKind.intro), ?_segment(data['outro'], SegmentKind.credits)],
   );
@@ -566,6 +601,397 @@ Future<AnimeStream?> _tora(Anime a, int episode) async {
     final m3u8 = RegExp(r'''(https?://[^\s"']+\.m3u8[^\s"']*)''').firstMatch(html)?.group(1);
     final origin = Uri.parse(src).origin;
     if (m3u8 != null) return AnimeStream(_source('DesiDubAnime', m3u8, '$origin/', origin, audio: 'Hindi'));
+  }
+  return null;
+}
+
+// ── Finding a title on a site that lists its own names for it (AniZone, KickAssAnime) ──
+
+/// Every name [a] goes by, in any script.
+List<String> _allTitles(Anime a) => {a.romaji, a.english, a.native, ...a.synonyms}.where((t) => t.trim().isNotEmpty).toList();
+
+/// The names to search a site with: the ones in Latin letters, the romaji first (what these
+/// sites file titles under).
+List<String> _latinTitles(Anime a) =>
+    {a.romaji, a.english, ...a.synonyms}.where((t) => RegExp(r'[a-z]', caseSensitive: false).hasMatch(t)).take(3).toList();
+
+/// A name for comparing across sites: letters and digits only, in any script, so that
+/// "Journey’s", "Journey`s" and "Journeys" are one.
+String _plain(String s) => s.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+
+/// How alike [name] is to the nearest of [titles], by shared words (0 to 1).
+double _likeness(String name, List<String> titles) {
+  final w = _words(name);
+  var best = 0.0;
+  for (final t in titles) {
+    final q = _words(t), union = w.union(q).length;
+    final j = union == 0 ? 0.0 : w.intersection(q).length / union;
+    if (j > best) best = j;
+  }
+  return best;
+}
+
+/// Which of a site's titles ([found]: each one's names and year) is [a]: one with a name the same
+/// as one of [a]'s (the year, when both say one, within a year of [a]'s: a remake named the same
+/// is not it), the same year first; else the one whose name is nearest by shared words (at
+/// least [min] alike) from the same year. A second season the site names "… (2026)" or
+/// "… Season 2" is not the first: the exact name, or the year, says which.
+@visibleForTesting
+K? pickAnimeTitle<K>(Anime a, Map<K, ({List<String> names, int? year})> found, {double min = .6}) {
+  final titles = _allTitles(a);
+  final want = {for (final t in titles) _plain(t)}..remove('');
+  final year = a.year ?? a.started?.year;
+  bool near(int? y) => year == null || y == null || (y - year).abs() <= 1;
+  final same = [
+    for (final e in found.entries)
+      if (near(e.value.year) && e.value.names.any((n) => want.contains(_plain(n)))) e,
+  ];
+  if (same.isNotEmpty) return (same.where((e) => e.value.year == year).firstOrNull ?? same.first).key;
+  K? best;
+  var score = min;
+  for (final e in found.entries) {
+    if (year != null && e.value.year != null && e.value.year != year) continue;
+    for (final n in e.value.names) {
+      final j = _likeness(n, titles);
+      if (j > score) {
+        score = j;
+        best = e.key;
+      }
+    }
+  }
+  return best;
+}
+
+/// A JavaScript string literal's body as a page wrote it (inside JSON.parse('…')): \uXXXX, \/,
+/// \' and the rest of the backslashes undone.
+String _jsString(String s) => s.replaceAllMapped(RegExp(r'\\(u[0-9a-fA-F]{4}|.)', dotAll: true), (m) {
+      final g = m[1]!;
+      if (g.length == 5 && g[0] == 'u') return String.fromCharCode(int.parse(g.substring(1), radix: 16));
+      return switch (g) { 'n' => '\n', 't' => '\t', 'r' => '\r', _ => g };
+    });
+
+String _unescapeHtml(String s) => s
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replaceAll('&#x27;', "'")
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&amp;', '&');
+
+// ── AniZone: anizone.to, by title ──
+//
+// Its search page lists titles as JSON in the page (items: JSON.parse('…')), each with its names
+// in many languages; the episode page hands its player the stream and the subtitle files the
+// same way (vidstackPlayer(JSON.parse('…'))). The stream carries the dubs beside the Japanese,
+// which it starts in.
+
+const _anizone = 'https://anizone.to';
+
+Future<AnimeStream?> _aniZone(Anime a, int episode) async {
+  final found = <String, ({List<String> names, int? year})>{};
+  for (final t in _latinTitles(a)) {
+    try {
+      final html = await _get('$_anizone/anime?search=${Uri.encodeQueryComponent(t)}', referer: '$_anizone/');
+      final raw = RegExp(r"items\s*:\s*JSON\.parse\('((?:[^'\\]|\\.)*)'\)").firstMatch(html)?.group(1);
+      if (raw == null) continue;
+      for (final item in (json.decode(_jsString(raw)) as List).whereType<Map>()) {
+        final slug = item['slug'];
+        if (slug is! String || item['is_unsafe'] == true) continue;
+        final names = ['${item['main_title'] ?? ''}', ...((item['title_list'] as Map?)?.values ?? const []).map((v) => '$v')];
+        found.putIfAbsent(slug, () => (names: names, year: int.tryParse('${item['start_year']}')));
+      }
+    } catch (_) {}
+    // (a name the same as one of ours: no need to search on)
+    final want = {for (final x in _allTitles(a)) _plain(x)};
+    if (found.values.any((f) => f.names.any((n) => want.contains(_plain(n))))) break;
+  }
+  final slug = pickAnimeTitle(a, found);
+  if (slug == null) return null;
+  final page = '$_anizone/anime/$slug/$episode';
+  final html = await _get(page, referer: '$_anizone/anime/$slug');
+  final raw = RegExp(r"vidstackPlayer\s*\(\s*JSON\.parse\('((?:[^'\\]|\\.)*)'\)\s*\)").firstMatch(html)?.group(1);
+  if (raw == null) return null;
+  final player = json.decode(_jsString(raw));
+  if (player is! Map) return null;
+  final src = '${player['src'] ?? ''}';
+  if (!src.startsWith('http')) return null;
+  return AnimeStream(
+    _source('AniZone', src, '$_anizone/', _anizone),
+    subtitles: [
+      for (final (i, t) in ((player['subtitles'] as List?) ?? const []).whereType<Map>().indexed)
+        if ('${t['file'] ?? ''}'.startsWith('http'))
+          _subtitle('anizone-$i', 'AniZone', '${t['title'] ?? t['language'] ?? 'English'}', '${t['file']}',
+              site: _anizone, format: '${t['format'] ?? 'ass'}'.toLowerCase()),
+    ],
+  );
+}
+
+// ── ANV / ANV Dub: anv.to, by AniList id ──
+//
+// Its episode API answers only with the cookie (shiro_watch) its pages hand out, and its
+// streams and subtitle files want the cookie too. One answer has the sub and the dub, each on
+// a few mirrors; both servers read the same answer.
+
+const _anv = 'https://anv.to';
+String? _anvCookie;
+DateTime _anvCookieUntil = DateTime(0);
+final _anvAnswers = <String, ({DateTime at, Future<({Map data, String? cookie})?> answer})>{};
+
+/// The cookie, from a page of the site (the newest episode its feed lists, else one known to
+/// be there); kept 20 hours.
+Future<String?> _anvCookieNow({bool fresh = false}) async {
+  if (!fresh && _anvCookie != null && DateTime.now().isBefore(_anvCookieUntil)) return _anvCookie;
+  var page = '$_anv/anime/aoki-denshou-welsh-shedar-626fd-episode-5';
+  try {
+    page = RegExp(r'<link>(https://anv\.to/anime/[^<]+)</link>').firstMatch(await _get('$_anv/recents.xml'))?.group(1) ?? page;
+  } catch (_) {}
+  final r = await netClient.get(Uri.parse(page), headers: {
+    'User-Agent': _ua,
+    'Referer': '$_anv/',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+  }).timeout(const Duration(seconds: 12));
+  final v = RegExp(r'shiro_watch=([^;,\s]+)').firstMatch(r.headers['set-cookie'] ?? '')?.group(1);
+  if (v == null) return null;
+  _anvCookieUntil = DateTime.now().add(const Duration(hours: 20));
+  return _anvCookie = 'shiro_watch=$v';
+}
+
+/// The episode's sub and dub, asked once for both servers (and again after 10 minutes: its
+/// links expire).
+Future<({Map data, String? cookie})?> _anvEpisode(Anime a, int episode) {
+  final key = '${a.id}:$episode';
+  final had = _anvAnswers[key];
+  if (had != null && DateTime.now().difference(had.at) < const Duration(minutes: 10)) return had.answer;
+  Future<({Map data, String? cookie})?> ask() async {
+    Future<(int, Object?)> post(String? cookie) async {
+      final r = await netClient
+          .post(Uri.parse('$_anv/api/episode'),
+              headers: {
+                'User-Agent': _ua,
+                'Content-Type': 'application/json',
+                'Accept': '*/*',
+                'Origin': _anv,
+                'Referer': '$_anv/',
+                'Cookie': ?cookie,
+              },
+              body: json.encode({'anilistId': a.id, 'malId': a.idMal, 'episode': episode}))
+          .timeout(const Duration(seconds: 12));
+      return (r.statusCode, r.statusCode == 200 ? json.decode(utf8.decode(r.bodyBytes)) : null);
+    }
+
+    var cookie = await _anvCookieNow();
+    var (status, data) = await post(cookie);
+    if (status == 403) {
+      // the cookie ran out early: a new one, once
+      cookie = await _anvCookieNow(fresh: true);
+      (status, data) = await post(cookie);
+    }
+    if (data is! Map || data['status'] != 'ready' || data['variants'] is! List) return null;
+    return (data: data, cookie: cookie);
+  }
+
+  final answer = ask().catchError((Object _) => null);
+  _anvAnswers[key] = (at: DateTime.now(), answer: answer);
+  answer.then((v) {
+    if (v == null) _anvAnswers.remove(key);
+  });
+  return answer;
+}
+
+Future<AnimeStream?> _anvSub(Anime a, int episode) => _anvFetch('ANV', a, episode, dub: false);
+Future<AnimeStream?> _anvDub(Anime a, int episode) => _anvFetch('ANV Dub', a, episode, dub: true);
+
+Future<AnimeStream?> _anvFetch(String server, Anime a, int episode, {required bool dub}) async {
+  final got = await _anvEpisode(a, episode);
+  if (got == null) return null;
+  final variant = (got.data['variants'] as List).whereType<Map>().where((v) => '${v['id'] ?? 'sub'}'.toLowerCase() == (dub ? 'dub' : 'sub')).firstOrNull;
+  final s = ((variant?['sources'] as List?) ?? const []).whereType<Map>().where((s) => '${s['url'] ?? ''}'.isNotEmpty).firstOrNull;
+  if (s == null) return null;
+  String abs(String u) => u.startsWith('http') ? u : '$_anv$u';
+  final cookie = {'Cookie': ?got.cookie};
+  return AnimeStream(
+    _source(server, abs('${s['url']}'), '$_anv/', _anv, audio: dub ? 'English' : null, extra: cookie),
+    subtitles: [
+      for (final (i, t) in ((s['tracks'] as List?) ?? const []).whereType<Map>().indexed)
+        if ('${t['src'] ?? ''}'.isNotEmpty && t['kind'] != 'thumbnails')
+          _subtitle('anv-${dub ? 'dub' : 'sub'}-$i', server, '${t['label'] ?? t['language'] ?? 'English'}', abs('${t['src']}'),
+              site: _anv, format: '${t['type'] ?? 'vtt'}'.toLowerCase(), extra: cookie),
+    ],
+  );
+}
+
+// ── KickAssAnime: kaa.lt, by title; plays from krussdomi.com ──
+//
+// Its API finds the title and lists its episodes (a page at a time); an episode names its
+// players, the VidStreaming one by an id that is also its stream's. The player page carries the
+// subtitle files (in Astro's props). The stream has the dubs beside the Japanese.
+
+const _kaa = 'https://kaa.lt', _kruss = 'https://krussdomi.com';
+
+/// Astro's serialised props ([0, value], [1, [items…]]) as plain values.
+Object? _astro(Object? v) {
+  if (v is List && v.length == 2 && v[0] is int) {
+    final x = v[1];
+    if (v[0] == 1 && x is List) return [for (final e in x) _astro(e)];
+    return _astro(x);
+  }
+  if (v is Map) return {for (final e in v.entries) e.key: _astro(e.value)};
+  return v;
+}
+
+Future<AnimeStream?> _kickAss(Anime a, int episode) async {
+  const api = {'Accept': 'application/json'};
+  final found = <String, ({List<String> names, int? year})>{};
+  for (final t in _latinTitles(a)) {
+    try {
+      final r = await netClient
+          .post(Uri.parse('$_kaa/api/fsearch'),
+              headers: {'User-Agent': _ua, ...api, 'Content-Type': 'application/json'}, body: json.encode({'page': 1, 'query': t}))
+          .timeout(const Duration(seconds: 12));
+      final data = r.statusCode == 200 ? json.decode(utf8.decode(r.bodyBytes)) : null;
+      for (final i in ((data is Map ? data['result'] : null) as List? ?? const []).whereType<Map>()) {
+        final slug = i['slug'], type = '${i['type'] ?? ''}'.toLowerCase(), title = '${i['title'] ?? ''}';
+        // (not its trailers, recaps and music videos; a film for a film, a series for a series)
+        if (slug is! String || const {'pv', 'music'}.contains(type)) continue;
+        if (RegExp(r'\b(pv|recaps?|trailer|cm)\b', caseSensitive: false).hasMatch(title)) continue;
+        if ((type == 'movie') != a.isMovie) continue;
+        found.putIfAbsent(slug, () => (names: [title, '${i['title_en'] ?? ''}'], year: int.tryParse('${i['year']}')));
+      }
+    } catch (_) {}
+    final want = {for (final x in _allTitles(a)) _plain(x)};
+    if (found.values.any((f) => f.names.any((n) => want.contains(_plain(n))))) break;
+  }
+  final slug = pickAnimeTitle(a, found);
+  if (slug == null) return null;
+
+  String? ep;
+  if (a.isMovie) {
+    final show = json.decode(await _get('$_kaa/api/show/$slug', referer: '$_kaa/', headers: api));
+    ep = RegExp(r'/(ep-\d+-[a-f0-9]+)$').firstMatch('${show is Map ? show['watch_uri'] ?? '' : ''}')?.group(1);
+  } else {
+    Future<List<Map>> list(int from) async {
+      final d = json.decode(await _get('$_kaa/api/show/$slug/episodes?ep=$from&lang=ja-JP', referer: '$_kaa/', headers: api));
+      return d is Map ? ((d['result'] as List?) ?? const []).whereType<Map>().toList() : const [];
+    }
+
+    final first = json.decode(await _get('$_kaa/api/show/$slug/episodes?ep=1&lang=ja-JP', referer: '$_kaa/', headers: api));
+    var eps = first is Map ? ((first['result'] as List?) ?? const []).whereType<Map>().toList() : <Map>[];
+    bool has(Map e) => (e['episode_number'] as num?) == episode;
+    if (!eps.any(has) && first is Map) {
+      // the page that holds it
+      final page = ((first['pages'] as List?) ?? const []).whereType<Map>().where((p) => ((p['eps'] as List?) ?? const []).contains(episode)).firstOrNull;
+      final from = ((page?['eps'] as List?)?.firstOrNull as num?)?.toInt();
+      if (from != null) eps = await list(from);
+    }
+    final e = eps.where(has).firstOrNull;
+    if (e != null && e['slug'] is String) ep = 'ep-$episode-${e['slug']}';
+  }
+  if (ep == null) return null;
+
+  final d = json.decode(await _get('$_kaa/api/show/$slug/episode/$ep', referer: '$_kaa/', headers: api));
+  final servers = (d is Map ? (d['servers'] as List?) ?? const [] : const []).whereType<Map>().toList();
+  // VidStreaming: HLS (BirdStream's DASH stream is not served to anyone but its player)
+  final player = [
+    ...servers.where((s) => '${s['src']}'.contains('source=vidstream')),
+    ...servers.where((s) => !'${s['src']}'.contains('type=dash')),
+  ].map((s) => '${s['src']}').where((s) => RegExp(r'[?&]id=[^&]+').hasMatch(s)).firstOrNull;
+  if (player == null) return null;
+  final id = RegExp(r'[?&]id=([^&]+)').firstMatch(player)![1]!;
+
+  var subs = const <SubtitleTrack>[];
+  try {
+    final html = await _get(player, referer: '$_kaa/');
+    final props = RegExp(r'props="([^"]+)"').allMatches(html).map((m) => _unescapeHtml(m[1]!)).where((p) => p.contains('"subtitles"')).firstOrNull;
+    final data = props == null ? null : _astro(json.decode(props));
+    subs = [
+      for (final (i, t) in ((data is Map ? data['subtitles'] : null) as List? ?? const []).whereType<Map>().indexed)
+        if ('${t['src'] ?? ''}'.startsWith('http'))
+          _subtitle('kaa-$i', 'KickAssAnime', '${t['name'] ?? t['language'] ?? 'English'}', '${t['src']}', site: _kruss),
+    ];
+  } catch (_) {}
+  return AnimeStream(_source('KickAssAnime', 'https://hls.krussdomi.com/manifest/$id/master.m3u8', '$_kruss/', _kruss), subtitles: subs);
+}
+
+// ── ZokoAnime / ZokoAnime Dub: zokoanime.video, by MyAnimeList id ──
+//
+// The player page keeps its stream in window.__P: base64, XORed with "otaku-embed-v1". The
+// stream and its subtitle file want the site as Referer.
+
+const _zoko = 'https://zokoanime.video';
+
+/// [a]'s MyAnimeList id, from AniList when the title came without it (a saved title).
+Future<int?> _malId(Anime a) async => a.idMal ?? (await AniList.details(a.id)).idMal;
+
+Future<AnimeStream?> _zokoSub(Anime a, int episode) => _zokoFetch('ZokoAnime', a, episode, dub: false);
+Future<AnimeStream?> _zokoDub(Anime a, int episode) => _zokoFetch('ZokoAnime Dub', a, episode, dub: true);
+
+Future<AnimeStream?> _zokoFetch(String server, Anime a, int episode, {required bool dub}) async {
+  final mal = await _malId(a);
+  if (mal == null) return null;
+  final html = await _get('$_zoko/stream/mal/$mal/$episode/${dub ? 'dub' : 'sub'}', referer: '$_zoko/');
+  // (an episode it doesn't have: a page without it)
+  final p = RegExp(r'window\.__P\s*=\s*"([^"]+)"').firstMatch(html)?.group(1);
+  if (p == null) return null;
+  const key = 'otaku-embed-v1';
+  final b = base64.decode(base64.normalize(p));
+  final data = json.decode(utf8.decode([for (var i = 0; i < b.length; i++) b[i] ^ key.codeUnitAt(i % key.length)]));
+  final src = data is Map ? '${data['src'] ?? ''}' : '';
+  if (!src.startsWith('http')) return null;
+  return AnimeStream(
+    _source(server, src, '$_zoko/', _zoko, audio: dub ? 'English' : null),
+    subtitles: [
+      for (final (i, t) in (((data as Map)['subtitles'] as List?) ?? const []).whereType<Map>().indexed)
+        if ('${t['src'] ?? ''}'.startsWith('http'))
+          _subtitle('zoko-${dub ? 'dub' : 'sub'}-$i', server, '${t['label'] ?? t['lang'] ?? 'English'}', '${t['src']}', site: _zoko),
+    ],
+  );
+}
+
+// ── Aniflix / Aniflix Dub: api.aniflix.uno, by AniList id ──
+//
+// Aniflix gathers other sites' streams. Asked for one of them by name and the episode, it
+// answers with the stream's own address (and the Referer it wants) and the subtitle files
+// through its relay. The ones that play straight: AniKoto (MegaPlay's files and subtitles) and,
+// for the dub, AniPM (one stream that starts in English, the other languages beside it).
+
+const _aniflixApi = 'https://api.aniflix.uno', _aniflix = 'https://aniflix.uno';
+
+Future<AnimeStream?> _aniflixSub(Anime a, int episode) => _aniflixFetch('Aniflix', a, episode, dub: false);
+Future<AnimeStream?> _aniflixDub(Anime a, int episode) => _aniflixFetch('Aniflix Dub', a, episode, dub: true);
+
+Future<Map?> _aniflixAsk(int id, int episode, String site, String cat) async {
+  final uri = Uri.parse('$_aniflixApi/api/anime/sources').replace(queryParameters: {
+    'provider': 'anivexa',
+    'episodeId': 'watch/$site/$id/$cat/$site-$episode',
+    'anilistId': '$id',
+    'category': cat,
+    'sourceVersion': '4',
+  });
+  final d = json.decode(await _get(uri.toString(), referer: '$_aniflix/', headers: const {'Accept': 'application/json', 'Origin': _aniflix}));
+  return d is Map && d['available'] == true ? d : null;
+}
+
+Future<AnimeStream?> _aniflixFetch(String server, Anime a, int episode, {required bool dub}) async {
+  final cat = dub ? 'dub' : 'sub';
+  final sites = dub ? const ['anipm', 'anikoto'] : const ['anikoto'];
+  final answers = await Future.wait([for (final s in sites) _aniflixAsk(a.id, episode, s, cat).catchError((Object _) => null)]);
+  for (final d in answers.nonNulls) {
+    final list = ((d['sources'] as Map?)?[dub ? 'eng' : 'jap'] as List?) ?? const [];
+    for (final s in list.whereType<Map>()) {
+      final url = '${s['rawUrl'] ?? s['fallbackUrl'] ?? ''}';
+      if (!url.startsWith('http') || s['playbackMode'] != 'hls') continue;
+      final referer = '${s['referer'] ?? ''}'.startsWith('http') ? '${s['referer']}' : '$_aniflix/';
+      final seen = <String>{}; // (it lists each file once per mirror)
+      return AnimeStream(
+        _source(server, url, referer, Uri.parse(referer).origin, audio: dub ? 'English' : null),
+        subtitles: [
+          for (final (i, t) in ((d['subtitles'] as List?) ?? const []).whereType<Map>().indexed)
+            if ('${t['url'] ?? ''}'.isNotEmpty && seen.add('${t['label']}'))
+              _subtitle('aniflix-$cat-$i', server, '${t['label'] ?? 'English'}',
+                  '${t['url']}'.startsWith('http') ? '${t['url']}' : '$_aniflixApi${t['url']}'),
+        ],
+      );
+    }
   }
   return null;
 }

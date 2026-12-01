@@ -137,13 +137,36 @@ Fallbacks:
 - Settings > Playback > Convert films for the TV turns it off.
 - The report card says when a film came through the converter, and what was done to it.
 
-What is proven: the converter is built and tested on Linux on GitHub (`.github/workflows/tv-converter.yml`,
-`native/tvconv/test/run_tests.py`). Those tests cover films made there with DTS, TrueHD, FLAC,
-E-AC3 and AAC, 10-bit HEVC, an MP4 with its index at the end, a Matroska file without one, 36
-subtitle tracks and Blu-ray subtitle pictures. They check every frame against the source, the
-pieces, seeking, a slow source and the server's answers, once more under AddressSanitizer. The
-app's side is tested with a stand-in converter (`test/tizen_player_test.dart`,
-`test/tizen_film_plan_test.dart`). Nothing of it has run on a TV yet.
+What is proven, and what is not:
+
+- The converter is built and tested on Linux on GitHub (`.github/workflows/tv-converter.yml`,
+  `native/tvconv/test/run_tests.py`). It passed on 1 December 2026, and passed again under
+  AddressSanitizer and UndefinedBehaviorSanitizer.
+- The test films are made there and cover:
+  - DTS 5.1, TrueHD 5.1 and FLAC, each made Dolby Digital;
+  - AAC and E-AC3, copied;
+  - 10-bit HEVC;
+  - an MP4 with its index at the end;
+  - a Matroska file without one, cut by time and sought by bytes;
+  - 36 subtitle tracks;
+  - Blu-ray subtitle pictures.
+- The tests check:
+  - every frame against the source;
+  - that every piece starts on a keyframe;
+  - that jumps give the same pictures as playing through;
+  - that FFmpeg plays and seeks the playlist;
+  - subtitle lines and pictures, pixel by pixel;
+  - a slow source, and closing a film mid-piece;
+  - the server's answers.
+- It is built for Samsung TVs with the Tizen SDK's compiler and checked: it exports only `vtc_*`,
+  needs only the TV's C library and calls the soft-float way. Every package carries it
+  (`tool/tizen/look_inside.py`).
+- The app's side is tested with a stand-in converter (`test/tizen_player_test.dart`,
+  `test/tizen_film_plan_test.dart`).
+- Nothing of it has run on a TV yet. Two things only a TV can answer:
+  - Whether its player counts an HLS film's time from 0. The pieces' timestamps start 10 s in,
+    as FFmpeg's own HLS does.
+  - How fast the sound is made Dolby Digital on its processor.
 
 ## A party
 

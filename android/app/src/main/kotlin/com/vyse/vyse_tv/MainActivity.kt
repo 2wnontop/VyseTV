@@ -36,11 +36,13 @@ import com.vyse.player.exoplayer.VideoDecodeCheck
 import com.vyse.player.mpv.MpvAudioPlayerPlugin
 import com.vyse.player.mpv.MpvPlayerPlugin
 import com.vyse.player.shared.DeviceQuirks
+import com.vyse.vyse_tv.nowplaying.NowPlayingBridge
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.FlutterTextureView
 import io.flutter.embedding.android.RenderMode
 import io.flutter.embedding.android.TransparencyMode
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.embedding.engine.FlutterShellArgs
 import io.flutter.plugin.common.MethodChannel
 import androidx.core.content.FileProvider
@@ -80,8 +82,35 @@ class MainActivity : FlutterActivity() {
   private var lastImeLeakRestartUptime = 0L
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    alive++
     super.onCreate(savedInstanceState)
     if (TvDetection.isTv(this)) installTextEditorProxy()
+  }
+
+  // ── Music and audiobooks after the app's screen is closed (phones and tablets) ──
+  //
+  // The app's Dart, and the players it drives, live in Flutter's engine, which an activity
+  // otherwise takes with it when it goes: swiped away from the recent apps, the song stopped and
+  // its notification stayed. On a phone the engine is the app's own (kept in Flutter's cache),
+  // handed to each new screen, and let go with the screen only when nothing plays
+  // (nowplaying/NowPlayingBridge); otherwise the media service lets it go when playback ends.
+  // A TV keeps Flutter's own way: nothing plays there outside the app.
+  override fun provideFlutterEngine(context: Context): FlutterEngine? {
+    if (TvDetection.isTv(this)) return null
+    FlutterEngineCache.getInstance().get(KEPT_ENGINE)?.let { return it }
+    @Suppress("DEPRECATION")
+    val engine = FlutterEngine(applicationContext, flutterShellArgs.toArray(), true, shouldRestoreAndSaveState())
+    FlutterEngineCache.getInstance().put(KEPT_ENGINE, engine)
+    return engine
+  }
+
+  override fun shouldDestroyEngineWithHost(): Boolean {
+    if (TvDetection.isTv(this)) return super.shouldDestroyEngineWithHost()
+    if (FlutterEngineCache.getInstance().get(KEPT_ENGINE) == null) return super.shouldDestroyEngineWithHost()
+    // (a rotation, or something playing or paused with its notification up: the engine stays)
+    if (isChangingConfigurations || NowPlayingBridge.active) return false
+    FlutterEngineCache.getInstance().remove(KEPT_ENGINE)
+    return true
   }
 
   // ── How Flutter draws, chosen before it starts (upstream's activity) ──
@@ -281,6 +310,8 @@ class MainActivity : FlutterActivity() {
     // VyseTV: a third that plays nothing out loud: it decodes a video's sound for subtitle sync
     flutterEngine.plugins.add(MpvAudioListenerPlugin())
     externalPlayerChannel.attach(flutterEngine.dartExecutor.binaryMessenger)
+    // VyseTV: music and audiobooks in the media notification and on the lock screen (phones)
+    NowPlayingBridge.attach(flutterEngine.dartExecutor.binaryMessenger, this)
 
     // Upstream's device signals: lib/core/platform/device_performance.dart picks the lighter
     // visual tier from them on a weak box (no focus glow, instant focus animations, smaller caches)
@@ -465,6 +496,7 @@ class MainActivity : FlutterActivity() {
   override fun onDestroy() {
     externalPlayerChannel.dispose()
     super.onDestroy()
+    alive--
   }
 
   // ── Picture-in-picture ──
@@ -533,16 +565,29 @@ class MainActivity : FlutterActivity() {
   /** Decodes stretches of a video's sound to a file (ao=pcm) for subtitle sync by ear. */
   class MpvAudioListenerPlugin : MpvPlayerPlugin(channelBase = "vyse/mpv_audio_listener", audioOnly = true)
 
-  private companion object {
-    const val TAG = "VyseMainActivity"
+  companion object {
+    /** Screens of the app open now (the media service lets the kept engine go only with none). */
+    @Volatile private var alive = 0
 
-    const val VOICE_REQUEST = 7301
+    private const val KEPT_ENGINE = "vyse_main"
+
+    /** Nothing plays and no screen of the app is open: the engine kept for playing goes. */
+    fun releaseKeptEngineIfClosed() {
+      if (alive > 0) return
+      val engine = FlutterEngineCache.getInstance().get(KEPT_ENGINE) ?: return
+      FlutterEngineCache.getInstance().remove(KEPT_ENGINE)
+      engine.destroy()
+    }
+
+    private const val TAG = "VyseMainActivity"
+
+    private const val VOICE_REQUEST = 7301
 
     // about 2.2 GB: above what 2 GB boxes report, below 3 GB ones (upstream's line)
-    const val LOW_MEM_THRESHOLD_BYTES = 2252L shl 20
+    private const val LOW_MEM_THRESHOLD_BYTES = 2252L shl 20
 
     // repairs of a keyboard left without a typing session (see consumeLeakedImeNavigationKey)
-    const val IME_LEAK_RESTART_BUDGET = 2
-    const val IME_LEAK_RESTART_MIN_INTERVAL_MS = 1000L
+    private const val IME_LEAK_RESTART_BUDGET = 2
+    private const val IME_LEAK_RESTART_MIN_INTERVAL_MS = 1000L
   }
 }
