@@ -189,7 +189,8 @@ def make_fixtures():
             "-filter:a", "pan=5.1|c0=c0|c1=c0|c2=c0|c3=c0|c4=c0|c5=c0", "-c:a", "dca", "-strict", "-2", "-ar", "48000"]
     for i, l in enumerate(langs):
         cmd += [f"-metadata:s:s:{i}", f"language={l}"]
-    cmd += ["-c:s:35", "ass", FIX / "h264_dts.mkv"]
+    # (SubRip kept as SubRip: Matroska's default for text would make every track ASS)
+    cmd += ["-c:s", "srt", "-c:s:35", "ass", FIX / "h264_dts.mkv"]
     sh(*cmd)
     # 2. 10-bit HEVC with TrueHD 5.1
     sh("ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=24:duration=30",
@@ -523,7 +524,7 @@ def test_hls_read(j):
 def test_subtitles(j):
     print("subtitle lines", flush=True)
     s = call("vtc_subtitles", j["id"], 2, 0, 100)
-    check(s.get("ok") and not s["bitmap"], f"track 2 is read ({s.get('error')})")
+    check(s.get("ok") and not s["bitmap"] and s.get("codec") == "subrip", f"track 2 is read, as SubRip ({s.get('error') or s.get('codec')})")
     texts = [l["text"] for l in s["lines"]]
     check(len(texts) == SUB_LINES and texts[0] == "l00 line 1", f"all {SUB_LINES} lines, in order ({texts[:2]})")
     first = s["lines"][0]
