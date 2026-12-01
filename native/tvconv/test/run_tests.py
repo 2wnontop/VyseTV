@@ -365,7 +365,25 @@ def fetch_all(media_url, n, into: Path):
         p = into / f"{i}.ts"
         p.write_bytes(body)
         paths.append(p)
+        print(f"      {i}: {segment_summary(p)}", flush=True)
     return paths
+
+
+def segment_summary(path):
+    """What a segment holds, in one line: per stream, its packets, their times (first, last), the
+    first picture packet's flags, and bytes."""
+    out = sh("ffprobe", "-v", "error", "-show_entries", "packet=stream_index,pts_time,dts_time,flags,size", "-of", "csv=p=0", path)
+    streams = {}
+    for line in out.splitlines():
+        parts = line.split(",")
+        if len(parts) < 5:
+            continue
+        si, pts, dts, size, flags = parts[0], parts[1], parts[2], parts[3], parts[4]
+        d = streams.setdefault(si, {"n": 0, "first": pts, "last": pts, "bytes": 0, "flags": flags, "firstdts": dts})
+        d["n"] += 1
+        d["last"] = pts
+        d["bytes"] += int(size or 0)
+    return " | ".join(f"s{k}: {v['n']} pkts {v['first']}..{v['last']} (dts {v['firstdts']}) first {v['flags']} {v['bytes']} B" for k, v in sorted(streams.items()))
 
 
 def joined(paths, into: Path):
