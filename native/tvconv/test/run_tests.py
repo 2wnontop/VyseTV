@@ -40,6 +40,13 @@ def check(cond, what):
     else:
         failures += 1
         print(f"  FAIL {what}", flush=True)
+        # (what the converter itself said: its last lines)
+        if "lib" in globals():
+            try:
+                for line in call("vtc_log")["lines"][-80:]:
+                    print("    vtc:", line, flush=True)
+            except Exception as e:  # noqa: BLE001
+                print("    (no converter log:", e, ")", flush=True)
         raise SystemExit(f"FAILED: {what}")
 
 

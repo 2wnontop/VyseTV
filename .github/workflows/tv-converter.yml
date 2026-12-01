@@ -52,6 +52,8 @@ jobs:
       - name: Build
         run: python3 native/tvconv/build.py linux-x64 build/tvconv/linux-x64
       - name: Tests
+        env:
+          VTC_LOG_STDERR: "1"
         run: python3 native/tvconv/test/run_tests.py build/tvconv/linux-x64/libvyse_tvconv.so build/tvconv/test
       - name: Build with the sanitizers
         run: python3 native/tvconv/build.py linux-x64-asan build/tvconv/linux-x64-asan

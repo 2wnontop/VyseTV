@@ -45,7 +45,7 @@ FFMPEG_FLAGS = [
     "--enable-muxer=mpegts,adts",
     "--enable-decoder=dca,truehd,mlp,flac,alac,opus,vorbis,wmav2,"
     "pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_f32le,pcm_bluray,pcm_dvd,"
-    "hdmv_pgs_subtitle,dvdsub,dvbsub",
+    "pgssub,dvdsub,dvbsub",
     "--enable-encoder=ac3",
     "--enable-parser=h264,hevc,aac,ac3,dca,mlp,flac,opus,vorbis,mpegaudio,mpegvideo,vc1,dvdsub,dvbsub,av1,vp9",
     "--enable-bsf=h264_mp4toannexb,hevc_mp4toannexb",

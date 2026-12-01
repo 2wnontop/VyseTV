@@ -556,9 +556,17 @@ void vlogv(const char *fmt, va_list ap) {
   log_head = (log_head + 1) % LOG_LINES;
   if (log_count < LOG_LINES) log_count++;
   pthread_mutex_unlock(&log_lock);
+  /* (the tests' builds, and any run with VTC_LOG_STDERR set: every line to stderr as well) */
+  static int echo = -1;
+  if (echo < 0) {
 #ifdef VTC_LOG_STDERR
-  fprintf(stderr, "[vtc] %s\n", line);
+    echo = 1;
+#else
+    const char *e = getenv("VTC_LOG_STDERR");
+    echo = e && *e && *e != '0';
 #endif
+  }
+  if (echo) fprintf(stderr, "[vtc] %s\n", line);
 }
 
 void vlog(const char *fmt, ...) {

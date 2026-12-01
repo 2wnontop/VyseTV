@@ -841,6 +841,7 @@ static int fresh(conv *c, int n) {
   c->waiting_key = n > 0;
   c->audio_from_us = n > 0 ? c->bound_us[n] : INT64_MIN;
   c->pos = n;
+  vlog("%s: a run from segment %d (%.3f s)", c->id, n, c->bound_us[n] / (double)AV_TIME_BASE);
   pthread_mutex_lock(&c->lock);
   c->seeks++;
   pthread_mutex_unlock(&c->lock);
@@ -891,9 +892,18 @@ static int make_segment(conv *c, int n, segbuf **out) {
   AVPacket *pkt = av_packet_alloc();
   if (!pkt) return FAILED;
   int result = MADE;
+  /* (a segment that takes long says how far it got, every few seconds: what it waits on) */
+  int64_t began = now_ms(), told = began, pkts = 0, last_v = AV_NOPTS_VALUE, last_a = AV_NOPTS_VALUE;
   for (;;) {
     int encoded = 0;
+    if (now_ms() - told > 5000) {
+      told = now_ms();
+      vlog("%s: segment %d after %lld ms: %lld packets, video at %lld (done %d), sound at %lld (done %d), %zu bytes carried, %lld read, %zu out", c->id, n,
+           (long long)(told - began), (long long)pkts, (long long)last_v, vdone, (long long)last_a, adone, c->carry_bytes, (long long)http_src_bytes(c->in->src),
+           c->cur ? c->cur->len : 0);
+    }
     r = next_packet(c, pkt, &encoded);
+    if (r >= 0) pkts++;
     if (r == AVERROR_EOF) {
       c->eof = 1;
       vdone = adone = 1;
@@ -914,6 +924,7 @@ static int make_segment(conv *c, int n, segbuf **out) {
     if (s == c->vidx) {
       int64_t t = c->by_dts ? (pkt->dts != AV_NOPTS_VALUE ? pkt->dts : pkt->pts) : (pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts);
       int key = pkt->flags & AV_PKT_FLAG_KEY;
+      last_v = t;
       if (c->waiting_key) {
         if (!key || t == AV_NOPTS_VALUE || t < c->bound_ts[n]) {
           av_packet_unref(pkt);
@@ -928,6 +939,7 @@ static int make_segment(conv *c, int n, segbuf **out) {
         r = video_packet(c, pkt);
       }
     } else if (s == c->aidx) {
+      last_a = pkt->pts;
       if (encoded) {
         int64_t t = av_rescale_q(pkt->pts, c->aenc->time_base, AV_TIME_BASE_Q) - c->origin_us;
         if (adone || (end_us != INT64_MAX && t >= end_us)) {
@@ -1122,6 +1134,8 @@ segbuf *conv_segment(conv *c, int n, int timeout_ms, char *why, size_t whylen) {
     int64_t left = until - now_ms();
     if (left <= 0) {
       snprintf(why, whylen, "not made in %d s", timeout_ms / 1000);
+      vlog("%s: segment %d not made in %d s (making %d, run at %d, %d cached, failed %d, %lld made)", c->id, n, timeout_ms / 1000, c->making, c->pos, c->ncache, c->fail_n,
+           (long long)c->produced);
       break;
     }
     struct timespec ts;
