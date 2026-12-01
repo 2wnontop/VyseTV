@@ -503,6 +503,9 @@ static int encode_fifo(conv *c, int drain, int64_t end_us, int *done) {
     AVPacket *pkt = av_packet_alloc();
     if (!pkt) return AVERROR(ENOMEM);
     while ((r = avcodec_receive_packet(c->aenc, pkt)) >= 0) {
+      /* (the encoder numbers its packets 0, the picture's number in the film: carried over to
+       * the next segment as that, an AC3 frame was taken for a keyframe far ahead) */
+      pkt->stream_index = c->aidx;
       int64_t t = av_rescale_q(pkt->pts, c->aenc->time_base, AV_TIME_BASE_Q) - c->origin_us;
       if (*done || (end_us != INT64_MAX && t >= end_us)) {
         *done = 1;
@@ -930,7 +933,8 @@ static int make_segment(conv *c, int n, segbuf **out) {
       }
       break;
     }
-    int s = pkt->stream_index;
+    /* (sound already made AC3 is the sound, whatever number its packet carries) */
+    int s = encoded ? c->aidx : pkt->stream_index;
     if (s == c->vidx) {
       int64_t t = c->by_dts ? (pkt->dts != AV_NOPTS_VALUE ? pkt->dts : pkt->pts) : (pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts);
       int key = pkt->flags & AV_PKT_FLAG_KEY;
