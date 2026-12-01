@@ -82,3 +82,6 @@ packages/torrserver_flutter/dist/
 packages/torrserver_flutter/tool/go-shim/tools_tvos.go
 # built for LG TVs by packages/vyse_webos/voice/build.sh
 packages/vyse_webos/webos/prebuilt/
+
+# the TV converter's build (FFmpeg and zlib, fetched and built by native/tvconv/build.py)
+native/tvconv/build/
