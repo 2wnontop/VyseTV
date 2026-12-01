@@ -211,7 +211,7 @@ static void set_failure(conv *c, const char *fmt, ...) {
 static int plan_segments(conv *c, double target) {
   AVFormatContext *f = c->in->fmt;
   AVStream *vs = f->streams[c->vidx];
-  int64_t dur_us = f->duration > 0 ? f->duration : 0;
+  int64_t dur_us = media_duration_us(f);
   if (dur_us <= 0) return -1;
   c->duration = dur_us / (double)AV_TIME_BASE;
   int64_t *k = NULL;

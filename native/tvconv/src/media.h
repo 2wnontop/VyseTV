@@ -23,6 +23,10 @@ typedef struct {
 input *input_open(const char *url, const char *headers, const char *name, int timeout_ms, char *err, size_t errlen);
 void input_close(input *in);
 
+/* The film's length in µs: the container's, or (MP4, read without FFmpeg's stream analysis,
+ * gives none) its longest track's. 0 when not known. */
+int64_t media_duration_us(const AVFormatContext *f);
+
 /* The probe's JSON (see vtc_probe), for an opened film. */
 char *media_probe_json(input *in);
 

@@ -111,6 +111,20 @@ void input_close(input *in) {
   free(in);
 }
 
+int64_t media_duration_us(const AVFormatContext *f) {
+  if (f->duration > 0) return f->duration;
+  int64_t best = 0;
+  int64_t origin = f->start_time != AV_NOPTS_VALUE ? f->start_time : 0;
+  for (unsigned i = 0; i < f->nb_streams; i++) {
+    const AVStream *st = f->streams[i];
+    if (st->duration <= 0 || st->duration == AV_NOPTS_VALUE) continue;
+    int64_t start = st->start_time != AV_NOPTS_VALUE ? av_rescale_q(st->start_time, st->time_base, AV_TIME_BASE_Q) : origin;
+    int64_t end = start + av_rescale_q(st->duration, st->time_base, AV_TIME_BASE_Q) - origin;
+    if (end > best) best = end;
+  }
+  return best;
+}
+
 /* ── what a stream is ── */
 
 const void *media_dovi(const AVStream *st) {
@@ -165,7 +179,7 @@ char *media_probe_json(input *in) {
   sb_puts(&b, "{\"ok\":true,\"format\":");
   sb_json_str(&b, f->iformat ? f->iformat->name : "");
   sb_puts(&b, ",\"duration\":");
-  sb_json_num(&b, f->duration > 0 ? f->duration / (double)AV_TIME_BASE : 0);
+  sb_json_num(&b, media_duration_us(f) / (double)AV_TIME_BASE);
   sb_puts(&b, ",\"bit_rate\":");
   sb_json_num(&b, (double)f->bit_rate);
   sb_puts(&b, ",\"size\":");
@@ -264,7 +278,7 @@ int media_keyframes(input *in, int vidx, int64_t budget, int64_t **out, int *by_
   for (int i = 0; i < c; i++)
     if (!u || k[i] != k[u - 1]) k[u++] = k[i];
   /* (an index worth cutting by: it starts near the start and runs near to the end) */
-  double dur = f->duration > 0 ? f->duration / (double)AV_TIME_BASE : 0;
+  double dur = media_duration_us(f) / (double)AV_TIME_BASE;
   double tb = av_q2d(st->time_base);
   int64_t t0 = st->start_time != AV_NOPTS_VALUE ? st->start_time : 0;
   int usable = u >= 2;
