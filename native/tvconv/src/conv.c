@@ -79,6 +79,8 @@ struct conv {
   double max_seg;
   char audio_desc[160];
   char video_desc[160];
+  uint8_t tables[4 * 188]; /* the TS's own tables (SDT, PAT, PMT), as a segment starts with them */
+  size_t tables_len;
 
   /* shared, under lock */
   struct {
@@ -239,6 +241,8 @@ static int plan_segments(conv *c, double target, int64_t index_budget) {
     c->indexed = 0;
     int n = (int)ceil(dur_us / (target * AV_TIME_BASE));
     if (n < 1) n = 1;
+    /* (a last piece shorter than a second joins the one before) */
+    if (n > 1 && dur_us - (int64_t)((n - 1) * target * AV_TIME_BASE) < AV_TIME_BASE) n--;
     c->bound_ts = malloc(sizeof *c->bound_ts * (size_t)n);
     c->bound_us = malloc(sizeof *c->bound_us * (size_t)(n + 1));
     if (!c->bound_ts || !c->bound_us) {
@@ -1104,6 +1108,23 @@ static int make_segment(conv *c, int n, segbuf **out) {
     c->cur = NULL;
     reset_run(c);
     return result;
+  }
+  /* (the stream's tables, kept from the first segment that has them: a segment that came out
+   * empty, a film without sound whose keyframes are further apart than its segments, is sent
+   * as them alone, never as nothing) */
+  if (!c->tables_len && c->cur->len >= 188) {
+    size_t k = 0;
+    while (k + 188 <= c->cur->len && k < sizeof c->tables && c->cur->data[k] == 0x47) {
+      int pid = (c->cur->data[k + 1] & 0x1F) << 8 | c->cur->data[k + 2];
+      if (pid != 0x0000 && pid != 0x0011 && pid != 0x1000) break;
+      k += 188;
+    }
+    memcpy(c->tables, c->cur->data, k);
+    c->tables_len = k;
+  }
+  if (c->cur->len == 0 && c->tables_len) {
+    out_write(c, c->tables, (int)c->tables_len);
+    vlog("%s: segment %d had nothing in it: sent as the stream's tables", c->id, n);
   }
   *out = c->cur;
   c->cur = NULL;
