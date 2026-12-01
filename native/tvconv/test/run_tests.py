@@ -396,7 +396,9 @@ def joined(paths, into: Path):
 
 
 def decodes_clean(path):
-    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-f", "null", "-"], capture_output=True, text=True)
+    # (timestamps as they are: FFmpeg's null output otherwise rounds them onto a 1/24 s grid and
+    # reports its own rounding as repeats, the source films included)
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-fps_mode", "passthrough", "-enc_time_base", "-1", "-f", "null", "-"], capture_output=True, text=True)
     return r.returncode == 0 and not r.stderr.strip(), r.stderr.strip()[:500]
 
 
@@ -668,7 +670,8 @@ def main():
     lib.vtc_close(j["id"].encode())
     j, _ = full_check("h264_eac3.mkv", {"video": 0, "audio": 1, "audio_mode": "copy"}, "eac3", 20, work)
     lib.vtc_close(j["id"].encode())
-    j, seq = full_check("nocues.mkv", {"video": 0, "audio": 1, "audio_mode": "copy"}, "aac", 30, work)
+    # (a budget smaller than the film: FFmpeg would otherwise read this small file whole for its keyframes)
+    j, seq = full_check("nocues.mkv", {"video": 0, "audio": 1, "audio_mode": "copy", "index_budget": 65536}, "aac", 30, work)
     check(not j["indexed"], "a film with no index is cut by time")
     test_jumps(j, seq, work)
     lib.vtc_close(j["id"].encode())

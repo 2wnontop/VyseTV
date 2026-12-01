@@ -59,7 +59,9 @@ VTC_API char *vtc_probe(const char *url, const char *options_json);
  * Blocking. Opens a film for the TV. [plan_json]:
  *   {"headers":{…},"video":0,"audio":1,"audio_mode":"copy"|"ac3","audio_channels":6,
  *    "audio_bitrate":640000,"strip_dovi":true,"subtitles":[2,5,9],"segment":4.0,
- *    "timeout_ms":30000,"name":"Film title"}
+ *    "timeout_ms":30000,"name":"Film title","index_budget":16777216}
+ * [index_budget]: bytes read at most to find a film's keyframes when its file has no index
+ * (Matroska without Cues); past it, the film is cut by time and sought by bytes.
  * Returns JSON:
  *   {"ok":true,"id":"s3","url":"http://127.0.0.1:43210/<key>/s3/master.m3u8",
  *    "media":"…/index.m3u8","segments":1780,"duration":7123.4,"indexed":true}

@@ -259,6 +259,9 @@ int media_keyframes(input *in, int vidx, int64_t budget, int64_t **out, int *by_
     in->budget_until = before + budget;
     av_seek_frame(f, vidx, st->start_time != AV_NOPTS_VALUE ? st->start_time : 0, AVSEEK_FLAG_BACKWARD);
     in->budget_until = 0;
+    /* (a search stopped by the budget leaves the reader marked failed: it reads on from here) */
+    in->io->error = 0;
+    in->io->eof_reached = 0;
   }
   int64_t spent = http_src_bytes(in->src) - before;
   int n = avformat_index_get_entries_count(st);

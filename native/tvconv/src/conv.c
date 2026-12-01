@@ -208,14 +208,14 @@ static void set_failure(conv *c, const char *fmt, ...) {
 
 /* ── the segment plan ── */
 
-static int plan_segments(conv *c, double target) {
+static int plan_segments(conv *c, double target, int64_t index_budget) {
   AVFormatContext *f = c->in->fmt;
   AVStream *vs = f->streams[c->vidx];
   int64_t dur_us = media_duration_us(f);
   if (dur_us <= 0) return -1;
   c->duration = dur_us / (double)AV_TIME_BASE;
   int64_t *k = NULL;
-  int nk = media_keyframes(c->in, c->vidx, INDEX_BUDGET, &k, &c->by_dts);
+  int nk = media_keyframes(c->in, c->vidx, index_budget, &k, &c->by_dts);
   int64_t target_ts = av_rescale_q((int64_t)(target * AV_TIME_BASE), AV_TIME_BASE_Q, vs->time_base);
   if (nk >= 2) {
     c->indexed = 1;
@@ -837,6 +837,52 @@ static void reset_run(conv *c) {
     if (c->subs[i].dec) avcodec_flush_buffers(c->subs[i].dec);
 }
 
+/* A film with no index, to segment [n]: FFmpeg would find the time by reading the film from
+ * its last known keyframe on (for a torrent, the whole film up to there). Sought by bytes
+ * instead, as far into the file as the time is into the film, a few seconds early, and further
+ * back when the first picture found is already past the segment's start. What was read to see
+ * where it landed is kept for the segment (the carry), which skips to its keyframe. */
+static int seek_unindexed(conv *c, int n) {
+  AVFormatContext *f = c->in->fmt;
+  int64_t size = http_src_size(c->in->src);
+  if (size <= 0 || c->duration <= 0) return av_seek_frame(f, c->vidx, c->bound_ts[n], AVSEEK_FLAG_BACKWARD);
+  double back = 6.0;
+  for (int tries = 0; tries < 4; tries++, back *= 2) {
+    double at = c->bound_us[n] / (double)AV_TIME_BASE - back;
+    if (at <= 0) break;
+    int64_t pos = (int64_t)((double)size * (at / c->duration));
+    int r = av_seek_frame(f, -1, pos, AVSEEK_FLAG_BYTE);
+    if (r < 0) return r;
+    carry_clear(c);
+    AVPacket *pkt = av_packet_alloc();
+    if (!pkt) return AVERROR(ENOMEM);
+    int64_t first_v = AV_NOPTS_VALUE;
+    /* (up to the first picture packet with a time: where it landed) */
+    for (int k = 0; k < 4096 && r >= 0; k++) {
+      r = av_read_frame(f, pkt);
+      if (r < 0) break;
+      int video = pkt->stream_index == c->vidx;
+      int64_t t = pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts;
+      r = carry_push(c, pkt, 0);
+      av_packet_unref(pkt);
+      if (video && t != AV_NOPTS_VALUE) {
+        first_v = t;
+        break;
+      }
+      if (c->carry_bytes > CARRY_BYTES) break;
+    }
+    av_packet_free(&pkt);
+    if (r < 0 && r != AVERROR_EOF) return r;
+    if (first_v != AV_NOPTS_VALUE && first_v <= c->bound_ts[n]) {
+      vlog("%s: segment %d sought by bytes (%.1f s early, at %lld of %lld)", c->id, n, back, (long long)pos, (long long)size);
+      return 0;
+    }
+  }
+  /* (near the start, or never landing early enough: from the start, the slow way) */
+  carry_clear(c);
+  return av_seek_frame(f, c->vidx, c->bound_ts[n], AVSEEK_FLAG_BACKWARD);
+}
+
 /* Starts a run at segment [n]: the film sought to its first keyframe, a new muxer. */
 static int fresh(conv *c, int n) {
   reset_run(c);
@@ -847,7 +893,7 @@ static int fresh(conv *c, int n) {
   c->in->jump = 0;
   AVStream *vs = c->in->fmt->streams[c->vidx];
   int64_t target = n == 0 ? (vs->start_time != AV_NOPTS_VALUE ? vs->start_time : 0) : c->bound_ts[n];
-  int r = av_seek_frame(c->in->fmt, c->vidx, target, AVSEEK_FLAG_BACKWARD);
+  int r = !c->indexed && n > 0 ? seek_unindexed(c, n) : av_seek_frame(c->in->fmt, c->vidx, target, AVSEEK_FLAG_BACKWARD);
   if (r < 0 && n > 0) return r;
   r = open_muxer(c);
   if (r < 0) return r;
@@ -1434,7 +1480,9 @@ conv *conv_open(const char *id, const char *url, const jv *plan, char **err) {
   double target = jv_num(plan, "segment", 2.0);
   if (target < 1) target = 1;
   if (target > 10) target = 10;
-  if (plan_segments(c, target) < 0) {
+  int64_t budget = (int64_t)jv_num(plan, "index_budget", INDEX_BUDGET);
+  if (budget < 64 * 1024) budget = 64 * 1024;
+  if (plan_segments(c, target, budget) < 0) {
     *err = json_error("could not plan the film's segments (no duration?)");
     goto fail;
   }
