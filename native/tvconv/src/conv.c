@@ -161,14 +161,18 @@ static int out_write(void *opaque, const uint8_t *buf, int size) {
   return size;
 }
 
-static void carry_clear(conv *c) {
-  while (c->carry) {
-    qitem *q = c->carry;
-    c->carry = q->next;
+static void qitems_free(qitem *q) {
+  while (q) {
+    qitem *next = q->next;
     av_packet_free(&q->pkt);
     free(q);
+    q = next;
   }
-  c->carry_tail = NULL;
+}
+
+static void carry_clear(conv *c) {
+  qitems_free(c->carry);
+  c->carry = c->carry_tail = NULL;
   c->carry_bytes = 0;
 }
 
@@ -848,14 +852,14 @@ static int fresh(conv *c, int n) {
   return 0;
 }
 
-/* The next packet: one carried over from the last segment, or a new one read. */
-static int next_packet(conv *c, AVPacket *pkt, int *encoded) {
+/* The next packet: one the last segment carried over ([pending], taken over from c->carry as the
+ * segment starts, so what this segment carries on goes to a list of its own and is never taken
+ * again here), or a new one read. */
+static int next_packet(conv *c, qitem **pending, AVPacket *pkt, int *encoded) {
   *encoded = 0;
-  if (c->carry) {
-    qitem *q = c->carry;
-    c->carry = q->next;
-    if (!c->carry) c->carry_tail = NULL;
-    c->carry_bytes -= (size_t)q->pkt->size;
+  if (*pending) {
+    qitem *q = *pending;
+    *pending = q->next;
     av_packet_move_ref(pkt, q->pkt);
     *encoded = q->encoded;
     av_packet_free(&q->pkt);
@@ -892,6 +896,11 @@ static int make_segment(conv *c, int n, segbuf **out) {
   AVPacket *pkt = av_packet_alloc();
   if (!pkt) return FAILED;
   int result = MADE;
+  /* (what the last segment carried over is this one's to go through first; what this one
+   * carries over starts a new list) */
+  qitem *pending = c->carry;
+  c->carry = c->carry_tail = NULL;
+  c->carry_bytes = 0;
   /* (a segment that takes long says how far it got, every few seconds: what it waits on) */
   int64_t began = now_ms(), told = began, pkts = 0, last_v = AV_NOPTS_VALUE, last_a = AV_NOPTS_VALUE;
   for (;;) {
@@ -902,7 +911,7 @@ static int make_segment(conv *c, int n, segbuf **out) {
            (long long)(told - began), (long long)pkts, (long long)last_v, vdone, (long long)last_a, adone, c->carry_bytes, (long long)http_src_bytes(c->in->src),
            c->cur ? c->cur->len : 0);
     }
-    r = next_packet(c, pkt, &encoded);
+    r = next_packet(c, &pending, pkt, &encoded);
     if (r >= 0) pkts++;
     if (r == AVERROR_EOF) {
       c->eof = 1;
@@ -992,6 +1001,25 @@ static int make_segment(conv *c, int n, segbuf **out) {
     }
   }
   av_packet_free(&pkt);
+  /* (what was carried over and not gone through, the segment having ended first, goes on to the
+   * next, after what this one carried: it was read later than all of that) */
+  if (pending) {
+    if (result == MADE) {
+      size_t bytes = 0;
+      qitem *last = pending;
+      for (qitem *q = pending; q; q = q->next) {
+        bytes += (size_t)q->pkt->size;
+        last = q;
+      }
+      if (c->carry_tail) c->carry_tail->next = pending;
+      else c->carry = pending;
+      c->carry_tail = last;
+      c->carry_bytes += bytes;
+    } else {
+      qitems_free(pending);
+    }
+    pending = NULL;
+  }
   if (result == MADE) {
     r = emit_video(c, c->nvwin);
     if (r >= 0 && c->eof) {
