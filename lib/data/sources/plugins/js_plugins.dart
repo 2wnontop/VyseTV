@@ -1262,8 +1262,13 @@ Future<List<FoundStream>> runPlugin(String code, Map<String, Object?> query, {St
     final script = await _withRuntime(code);
     // (decided here: the engine's isolate doesn't know it is on a TV)
     final memory = _memoryHere;
+    // (and Encrypted DNS, which the engine's isolate can't read from the settings)
+    final dns = EncryptedDns.carry();
     try {
-      res = await _Engines.run(() => Isolate.run(() => _execute(script, query, helpers, memoryLimit: memory)), _runTimeout + const Duration(seconds: 5));
+      res = await _Engines.run(() => Isolate.run(() {
+        EncryptedDns.adopt(dns);
+        return _execute(script, query, helpers, memoryLimit: memory);
+      }), _runTimeout + const Duration(seconds: 5));
     } on TimeoutException {
       PluginLog.add(name, ['stopped: no answer in ${(_runTimeout + const Duration(seconds: 5)).inSeconds} s']);
       rethrow;
@@ -1300,8 +1305,12 @@ Future<Object?> callPlugin(String code, String entry, Map<String, Object?> args,
     final helpers = bare ? '' : await _helpers();
     final script = bare ? code : await _withRuntime(code);
     final memory = _memoryHere;
+    final dns = EncryptedDns.carry();
     try {
-      res = await _Engines.run(() => Isolate.run(() => _execute(script, args, helpers, entry: entry, memoryLimit: memory)), _runTimeout + const Duration(seconds: 5));
+      res = await _Engines.run(() => Isolate.run(() {
+        EncryptedDns.adopt(dns);
+        return _execute(script, args, helpers, entry: entry, memoryLimit: memory);
+      }), _runTimeout + const Duration(seconds: 5));
     } on TimeoutException {
       PluginLog.add(name, ['$entry stopped: no answer in ${(_runTimeout + const Duration(seconds: 5)).inSeconds} s']);
       rethrow;
@@ -1465,7 +1474,8 @@ Future<void> _checkHost(Uri u) async {
   if (_plainlyLocal(u)) throw StateError("this device's network is off limits");
   final host = u.host.toLowerCase();
   final literal = InternetAddress.tryParse(host);
-  final addrs = literal != null ? [literal] : await InternetAddress.lookup(host);
+  // (with Encrypted DNS on, the addresses the request will be sent to: the chosen server's)
+  final addrs = literal != null ? [literal] : await EncryptedDns.lookup(host);
   if (addrs.isEmpty || addrs.any(isPrivateAddress)) throw StateError("this device's network is off limits");
 }
 

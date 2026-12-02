@@ -175,12 +175,12 @@ class _PressableState extends State<Pressable> {
 
 /// Every placeholder button lands here until the real screen exists.
 /// VyseTV's Discord, opened in the browser (About in Settings, and the foot of Home).
-const discordInvite = 'https://discord.gg/dUJTGnUhz2';
+const discordInvite = 'https://discord.gg/4y9bnav8hx';
 
 Future<void> openDiscord(BuildContext context) async {
   final ok = await launchUrl(Uri.parse(discordInvite), mode: LaunchMode.externalApplication).catchError((Object _) => false);
   if (!ok && context.mounted) {
-    showToast(context, const Text("Couldn't open Discord. The invite is discord.gg/dUJTGnUhz2", style: TextStyle(fontSize: 13)), icon: Icons.error_outline);
+    showToast(context, const Text("Couldn't open Discord. The invite is discord.gg/4y9bnav8hx", style: TextStyle(fontSize: 13)), icon: Icons.error_outline);
   }
 }
 

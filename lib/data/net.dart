@@ -112,6 +112,7 @@ abstract final class EncryptedDns {
 
   /// The server asked now. Null: off, or Custom with no usable address saved.
   static Uri? get server {
+    if (_adopted) return _adoptedServer;
     final c = AppSettings.dns.value;
     if (c != custom) return presets[c];
     final raw = AppSettings.dnsUrl.value;
@@ -124,6 +125,19 @@ abstract final class EncryptedDns {
 
   static String? _parsedFrom;
   static Uri? _parsed;
+
+  /// The setting for an isolate of VyseTV's own that goes online (a JS plugin's engine): an
+  /// isolate starts with none of the settings read, so it would look every name up with the
+  /// system's DNS. [carry] it in the main isolate, [adopt] it first thing in the other one.
+  static String? carry() => server?.toString();
+
+  static void adopt(String? carried) {
+    _adopted = true;
+    _adoptedServer = carried == null ? null : Uri.parse(carried);
+  }
+
+  static bool _adopted = false;
+  static Uri? _adoptedServer;
 
   static bool get on => server != null;
 
@@ -197,7 +211,7 @@ abstract final class EncryptedDns {
   /// [media3]: Media3 plays the videos here; [tvPlayer]: an LG or a Samsung TV, whose own player
   /// fetches them.
   static String coverage({required bool media3, required bool tvPlayer}) {
-    const own = "VyseTV's own requests (catalogues, addons, sources, subtitles, your account, Party, media servers)";
+    const own = "VyseTV's own requests (catalogues, addons, JS plugins, sources, subtitles, your account, Party, media servers)";
     const later = ' Changes apply from the next video, and fully after VyseTV restarts.';
     if (tvPlayer) {
       return 'Covers $own and the streams VyseTV relays to the TV. '

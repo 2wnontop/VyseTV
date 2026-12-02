@@ -5,6 +5,7 @@
 // off working as before. Names end in .test and are answered here; nothing goes online.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show TargetPlatform, debugDefaultTargetPlatformOverride;
@@ -389,6 +390,19 @@ void main() {
     expect(await EncryptedDns.problemWith(EncryptedDns.server!), startsWith("Couldn't reach that server"));
   });
 
+  test("another isolate (a JS plugin's engine) reads none of the settings; the carried setting reaches it", () async {
+    useDoh();
+    final carried = EncryptedDns.carry();
+    expect(carried, 'https://127.0.0.1:${doh.port}/dns-query');
+    // without it, a fresh isolate is off and asks the system (which never heard of app.test)
+    expect(await _inAnotherIsolate(null, app.port, adopt: false), ['off', 'refused']);
+    expect(dohAsked, isEmpty);
+    // with it, the isolate's netClient asks the chosen server and gets through
+    expect(await _inAnotherIsolate(carried, app.port), ['on', 'app']);
+    expect(dohAsked, containsAll(['app.test A', 'app.test AAAA']));
+    expect(systemAsked, isEmpty, reason: "the test isolate's system stand-in wasn't asked either");
+  });
+
   test('TLS is checked against the real host name, not the address the server gave', () async {
     useDoh();
     EncryptedDns.start(); // every HttpClient made while it is on gets it
@@ -509,4 +523,27 @@ void main() {
     expect(AppSettings.dns.value, EncryptedDns.off);
     expect(AppSettings.dnsUrl.value, '');
   });
+}
+
+/// Runs a request to app.test from a fresh isolate, as a JS plugin's engine does: whether the
+/// setting is on there, and what app.test answered ('refused': no address for it).
+Future<List<String>> _inAnotherIsolate(String? carried, int appPort, {bool adopt = true}) async {
+  final port = ReceivePort();
+  await Isolate.spawn(_otherIsolate, (port.sendPort, carried, appPort, adopt));
+  return (await port.first as List).cast<String>();
+}
+
+Future<void> _otherIsolate((SendPort, String?, int, bool) m) async {
+  final (reply, carried, appPort, adopt) = m;
+  if (adopt) EncryptedDns.adopt(carried);
+  final on = EncryptedDns.on ? 'on' : 'off';
+  EncryptedDns.serverTrust = SecurityContext(withTrustedRoots: false)..setTrustedCertificatesBytes(utf8.encode(_caPem));
+  EncryptedDns.fallbackServers = []; // (off: no real Cloudflare for the sinkhole check)
+  String body;
+  try {
+    body = (await netClient.get(Uri.parse('http://app.test:$appPort/')).timeout(const Duration(seconds: 20))).body;
+  } catch (_) {
+    body = 'refused';
+  }
+  reply.send([on, body]);
 }

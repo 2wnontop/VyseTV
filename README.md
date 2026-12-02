@@ -10,13 +10,13 @@
 <p align="center">
   <a href="https://vysetv.cc/">Website</a> ·
   <a href="https://gitlab.com/ayman707-ux/vysetvdownloads/-/releases/permalink/latest">Downloads</a> ·
-  <a href="https://discord.gg/dUJTGnUhz2">Discord</a>
+  <a href="https://discord.gg/4y9bnav8hx">Discord</a>
 </p>
 
 <p align="center">
   <a href="https://gitlab.com/ayman707-ux/vysetvdownloads/-/releases/permalink/latest"><img alt="Latest version" src="https://img.shields.io/gitlab/v/release/ayman707-ux%2Fvysetvdownloads?label=version&color=ffa53a"></a>
   <a href="LICENSE"><img alt="Licence: GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-ffa53a"></a>
-  <a href="https://discord.gg/dUJTGnUhz2"><img alt="Discord" src="https://img.shields.io/badge/Discord-join-ffa53a"></a>
+  <a href="https://discord.gg/4y9bnav8hx"><img alt="Discord" src="https://img.shields.io/badge/Discord-join-ffa53a"></a>
 </p>
 
 <p align="center"><img src="branding/screenshots/home.webp" alt="VyseTV's home screen" width="100%"></p>
@@ -447,7 +447,7 @@ The private half of the release key is not in this repository and never will be.
 
 ## Help, bugs and ideas
 
-The [Discord server](https://discord.gg/dUJTGnUhz2) is the fastest way to reach me and the other people using the app. Bugs and requests can also go in this project's issues. For a bug, say which platform, which version (Settings, About) and what you were playing from: a built-in source, an addon, a torrent, a debrid link, live TV or your own server. Most problems turn out to depend on that.
+The [Discord server](https://discord.gg/4y9bnav8hx) is the fastest way to reach me and the other people using the app. Bugs and requests can also go in this project's issues. For a bug, say which platform, which version (Settings, About) and what you were playing from: a built-in source, an addon, a torrent, a debrid link, live TV or your own server. Most problems turn out to depend on that.
 
 Merge requests are welcome. Small and focused ones get looked at soonest.
 

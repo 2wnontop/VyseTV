@@ -56,7 +56,7 @@ Compression=lzma2/max
 #endif
 AppVersion={#AppVersion}
 AppPublisher=VyseTV
-AppSupportURL=https://discord.gg/dUJTGnUhz2
+AppSupportURL=https://discord.gg/4y9bnav8hx
 VersionInfoVersion={#AppVersion}
 VersionInfoDescription=VyseTV Setup
 DisableProgramGroupPage=yes

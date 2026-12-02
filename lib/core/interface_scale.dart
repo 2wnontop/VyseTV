@@ -73,17 +73,14 @@ class InterfaceScale extends StatelessWidget {
                     viewInsets: mq.viewInsets / s,
                     systemGestureInsets: mq.systemGestureInsets / s,
                   ),
-            child: Transform.scale(
-              scale: s,
+            // (scaled by a FittedBox, whose child really is the bigger or smaller size: a
+            // Transform over an OverflowBox kept the screen's own size under the transform, so
+            // below 100% a tap on the bottom or right of the screen, mapped past it, reached
+            // nothing: the navbar and Settings were out of reach)
+            child: FittedBox(
+              fit: BoxFit.fill,
               alignment: Alignment.topLeft,
-              child: OverflowBox(
-                alignment: Alignment.topLeft,
-                minWidth: size.width,
-                maxWidth: size.width,
-                minHeight: size.height,
-                maxHeight: size.height,
-                child: child,
-              ),
+              child: SizedBox(width: size.width, height: size.height, child: child),
             ),
           );
         },
