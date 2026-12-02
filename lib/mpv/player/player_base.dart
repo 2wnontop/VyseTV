@@ -1347,6 +1347,10 @@ abstract class PlayerBase with PlayerStreamControllersMixin, VyseExtrasMixin imp
   Future<void> setVideoZoom(double scale) async {}
 
   @override
+  // ignore: no-empty-block - base no-op, non-macOS mpv adjusts brightness via mpv properties
+  Future<void> setVideoBrightness(double percent) async {}
+
+  @override
   Future<Map<String, dynamic>> getStats() async => const {};
 
   @override

@@ -1365,6 +1365,12 @@ class PlayerNative extends PlayerBase {
   }
 
   @override
+  Future<void> setVideoBrightness(double percent) async {
+    if (_nativeCoreUnavailable || audioOnly || !Platform.isMacOS || !initialized) return;
+    await invoke('setVideoBrightness', {'percent': percent});
+  }
+
+  @override
   Future<bool> setVideoFrameRate(
     double fps,
     int durationMs, {

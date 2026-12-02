@@ -34,13 +34,14 @@ import '../../core/platform/webos.dart';
 import '../../core/platform/tizen_tv.dart';
 import '../app_settings.dart';
 import '../net.dart';
+import 'plugin_release.dart';
 import 'update_signature.dart';
 
 /// One platform's build: where to get it (tried in order) and what it must hash to.
 class UpdateFile {
-  const UpdateFile({required this.urls, required this.sha256, required this.size});
+  const UpdateFile({required this.urls, this.sha256, required this.size});
   final List<String> urls;
-  final String sha256;
+  final String? sha256;
   final int size;
 
   static UpdateFile? fromJson(Object? j) {
@@ -105,8 +106,29 @@ enum UpdateStage {
 }
 
 class Updater extends ChangeNotifier {
-  Updater._();
-  static final instance = Updater._();
+  Updater._({
+    required this.label,
+    required this.isPlugins,
+    required this.skippedSetting,
+  });
+
+  /// Official VyseTV app updater (checks official manifest or upstream VyseTV version).
+  static final instance = Updater._(
+    label: 'VyseTV',
+    isPlugins: false,
+    skippedSetting: AppSettings.updateSkipped,
+  );
+
+  /// Community plugin bundle updater (checks 2wnontop/davids-vysetv-plugins GitHub Releases).
+  static final plugins = Updater._(
+    label: "David's Plugins",
+    isPlugins: true,
+    skippedSetting: AppSettings.pluginUpdateSkipped,
+  );
+
+  final String label;
+  final bool isPlugins;
+  final Setting<String> skippedSetting;
 
   /// Where the signed file is asked for, in order. Its signature sits next to it, at the same
   /// address plus ".sig".
@@ -170,7 +192,7 @@ class Updater extends ChangeNotifier {
     if (Platform.isAndroid) return 'Downloads it, then Android asks to install';
     if (Platform.isWindows) return 'Downloads it, then VyseTV restarts';
     if (Platform.isLinux) return _appImage == null ? 'Opens the download' : 'Downloads it, then VyseTV restarts';
-    if (Platform.isMacOS) return 'Downloads it and opens the disk image';
+    if (Platform.isMacOS) return _macAppBundle() != null ? 'Downloads it, updates VyseTV, and restarts automatically' : 'Downloads it and opens the disk image';
     return 'Opens the download';
   }
 
@@ -179,23 +201,38 @@ class Updater extends ChangeNotifier {
     return p == null || p.isEmpty ? null : p;
   }
 
+  /// Resolves the running macOS `.app` bundle path when launched from an installed app.
+  static Directory? _macAppBundle() {
+    if (!Platform.isMacOS) return null;
+    final exe = File(Platform.resolvedExecutable).parent; // .../VyseTV.app/Contents/MacOS
+    if (exe.uri.pathSegments.where((s) => s.isNotEmpty).lastOrNull != 'MacOS') return null;
+    final contents = exe.parent;
+    if (contents.uri.pathSegments.where((s) => s.isNotEmpty).lastOrNull != 'Contents') return null;
+    final bundle = contents.parent;
+    return bundle.path.endsWith('.app') ? bundle : null;
+  }
+
   Future<void> initialize() async {
     if (current.isNotEmpty) return;
-    try {
-      current = (await PackageInfo.fromPlatform()).version;
-    } catch (_) {}
+    if (isPlugins) {
+      current = kPluginBuildVersion;
+    } else {
+      try {
+        current = (await PackageInfo.fromPlatform()).version;
+      } catch (_) {}
+    }
     _platform = await _platformKey();
     notifyListeners();
-    // (an LG, Samsung or Apple TV is asked too: it cannot put a package in place by itself,
-    // but it can say there is a new one, and show a code that takes a phone to it: [byPhone])
-    // quietly, a little after start-up and then a few times a day while VyseTV stays open
     if (AppSettings.updateAuto.value) {
-      Timer(const Duration(seconds: 6), () => unawaited(check()));
+      Timer(Duration(seconds: isPlugins ? 4 : 8), () => unawaited(check()));
     }
-    _timer ??= Timer.periodic(const Duration(hours: 6), (_) {
-      if (AppSettings.updateAuto.value && !busy) unawaited(check());
-    });
-    unawaited(_tidy());
+    _timer ??= Timer.periodic(
+      isPlugins ? const Duration(minutes: 15) : const Duration(hours: 6),
+      (_) {
+        if (AppSettings.updateAuto.value && !busy) unawaited(check());
+      },
+    );
+    if (!isPlugins) unawaited(_tidy());
   }
 
   static Future<String> _platformKey() async {
@@ -253,38 +290,79 @@ class Updater extends ChangeNotifier {
     error = null;
     notifyListeners();
     try {
-      // (the minute in the address keeps a cache in between from answering with an old file)
-      final stamp = DateTime.now().millisecondsSinceEpoch ~/ 60000;
-      // each place in turn; one that doesn't answer, or answers with something the release key
-      // didn't sign, is passed over for the next
-      UpdateInfo? found;
-      Object? last;
-      for (final url in manifestUrls) {
-        try {
-          final got = await Future.wait([
-            netClient.get(Uri.parse('$url?t=$stamp'), headers: const {'Cache-Control': 'no-cache'}),
-            netClient.get(Uri.parse('$url.sig?t=$stamp'), headers: const {'Cache-Control': 'no-cache'}),
-          ]).timeout(const Duration(seconds: 12));
-          if (got[0].statusCode != 200 || got[1].statusCode != 200) throw const HttpException('not there');
-          final Uint8List signature;
-          try {
-            signature = base64.decode(got[1].body.replaceAll(RegExp(r'\s'), ''));
-          } catch (_) {
-            throw const _Untrusted();
-          }
-          if (!updateSignatureIsValid(got[0].bodyBytes, signature)) throw const _Untrusted();
-          found = UpdateInfo.fromJson(json.decode(utf8.decode(got[0].bodyBytes)) as Map<String, dynamic>);
-          break;
-        } catch (e) {
-          // what's remembered is the most telling failure: a file that failed the check, over
-          // one that couldn't be read, over a place that didn't answer
-          if (e is _Untrusted || (e is FormatException && last is! _Untrusted) || last == null) last = e;
+      if (isPlugins) {
+        final res = await netClient
+            .get(
+              Uri.parse(kPluginReleaseApiUrl),
+              headers: {
+                'Accept': 'application/vnd.github+json',
+                'User-Agent': 'VyseTV-Plugins/$current',
+                'Cache-Control': 'no-cache',
+              },
+            )
+            .timeout(const Duration(seconds: 12));
+        if (res.statusCode == 404) {
+          info = null;
+          checkedAt = DateTime.now();
+          stage = UpdateStage.upToDate;
+          notifyListeners();
+          return null;
         }
+        if (res.statusCode != 200) throw HttpException('HTTP ${res.statusCode}');
+        final decoded = json.decode(utf8.decode(res.bodyBytes));
+        if (decoded is! Map<String, dynamic>) throw const FormatException('invalid release');
+        final found = parseGithubPluginRelease(decoded);
+        info = found;
+        checkedAt = DateTime.now();
+        final needsLocalAsset =
+            !byPhone && !Platform.isIOS && !(Platform.isLinux && _appImage == null);
+        final assetReady = !needsLocalAsset || file != null;
+        stage = (newer != null && assetReady) ? UpdateStage.available : UpdateStage.upToDate;
+      } else {
+        UpdateInfo? found;
+        Object? last;
+        final stamp = DateTime.now().millisecondsSinceEpoch ~/ 60000;
+        for (final url in manifestUrls) {
+          try {
+            final got = await Future.wait([
+              netClient.get(Uri.parse('$url?t=$stamp'), headers: const {'Cache-Control': 'no-cache'}),
+              netClient.get(Uri.parse('$url.sig?t=$stamp'), headers: const {'Cache-Control': 'no-cache'}),
+            ]).timeout(const Duration(seconds: 12));
+            if (got[0].statusCode != 200 || got[1].statusCode != 200) throw const HttpException('not there');
+            final Uint8List signature;
+            try {
+              signature = base64.decode(got[1].body.replaceAll(RegExp(r'\s'), ''));
+            } catch (_) {
+              throw const _Untrusted();
+            }
+            if (!updateSignatureIsValid(got[0].bodyBytes, signature)) throw const _Untrusted();
+            found = UpdateInfo.fromJson(json.decode(utf8.decode(got[0].bodyBytes)) as Map<String, dynamic>);
+            break;
+          } catch (e) {
+            if (e is _Untrusted || (e is FormatException && last is! _Untrusted) || last == null) last = e;
+          }
+        }
+        if (found == null && manifestUrls.isEmpty) {
+          // Community build has no private manifest URL: check upstream VyseTV's pubspec.yaml directly.
+          final res = await netClient
+              .get(Uri.parse('$kOfficialVysePubspecUrl?t=$stamp'), headers: const {'Cache-Control': 'no-cache'})
+              .timeout(const Duration(seconds: 12));
+          if (res.statusCode != 200) throw HttpException('HTTP ${res.statusCode}');
+          final upstreamVer = parseOfficialPubspecVersion(utf8.decode(res.bodyBytes));
+          if (upstreamVer == null) throw const FormatException('no upstream version');
+          found = UpdateInfo(
+            version: upstreamVer,
+            notes: 'A newer official VyseTV version ($upstreamVer) is available upstream on GitHub. Re-run the plugin patch script or wait for the next plugin release to keep all plugins.',
+            date: '',
+            files: const {},
+            page: kOfficialVyseRepoUrl,
+          );
+        }
+        if (found == null) throw last ?? const HttpException('not there');
+        info = found;
+        checkedAt = DateTime.now();
+        stage = newer != null ? UpdateStage.available : UpdateStage.upToDate;
       }
-      if (found == null) throw last ?? const HttpException('not there');
-      info = found;
-      checkedAt = DateTime.now();
-      stage = newer != null ? UpdateStage.available : UpdateStage.upToDate;
     } on _Untrusted {
       stage = UpdateStage.failed;
       error = "The update information couldn't be verified, so it was ignored.";
@@ -296,18 +374,18 @@ class Updater extends ChangeNotifier {
       error = "Couldn't check for updates. Check your connection and try again.";
     }
     notifyListeners();
-    return newer;
+    return stage == UpdateStage.available ? newer : null;
   }
 
   /// "Not this one": the automatic check stops offering [version].
-  void skip(String version) => AppSettings.updateSkipped.set(version);
+  void skip(String version) => skippedSetting.set(version);
 
   /// The update box has been up since VyseTV started (by itself, or from Settings). It comes up
   /// by itself once per start at most: after "Later" it waits for the next start.
   bool shownThisRun = false;
 
   /// Whether the automatic check should bring [u] up by itself.
-  bool shouldOffer(UpdateInfo u) => !shownThisRun && AppSettings.updateAuto.value && AppSettings.updateSkipped.value != u.version;
+  bool shouldOffer(UpdateInfo u) => !shownThisRun && AppSettings.updateAuto.value && skippedSetting.value != u.version;
 
   // ── getting it ──
 
@@ -367,7 +445,12 @@ class Updater extends ChangeNotifier {
   Future<File?> _download(UpdateInfo u, UpdateFile f) async {
     final dir = await _folder();
     final file = File('${dir.path}${Platform.pathSeparator}${_name(u, f.urls.first)}');
-    if (await file.exists() && await _hash(file) == f.sha256) return file; // fetched before
+    if (await file.exists()) {
+      final cachedOk = f.sha256 != null
+          ? await _hash(file) == f.sha256
+          : (f.size > 0 && await file.length() == f.size);
+      if (cachedOk) return file;
+    }
     final part = File('${file.path}.part');
     Object? last;
     for (final url in f.urls) {
@@ -413,7 +496,7 @@ class Updater extends ChangeNotifier {
         stage = UpdateStage.verifying;
         progress = 1;
         notifyListeners();
-        if (out.value?.toString() != f.sha256 || (f.size > 0 && received != f.size)) {
+        if ((f.sha256 != null && out.value?.toString() != f.sha256) || (f.size > 0 && received != f.size)) {
           await part.delete().catchError((Object _) => part);
           throw const _Failed("The download didn't match the release, so it wasn't used.");
         }
@@ -451,16 +534,100 @@ class Updater extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    if (Platform.isMacOS) {
-      final ok = await launchUrl(Uri.file(f.path)).catchError((Object _) => false);
-      if (!ok) throw const _Failed("The disk image couldn't be opened. It's in your temporary folder.");
-      stage = UpdateStage.handedOver;
-      notifyListeners();
-      return;
-    }
+    if (Platform.isMacOS) return _installMacOs(f, u);
     if (Platform.isLinux) return _installAppImage(f);
     if (Platform.isWindows) return _setupFile != null ? _installWithSetup(f) : _installWindows(f, u);
     throw const _Failed("This device can't install the update by itself.");
+  }
+
+  static String _shQuote(String s) => "'${s.replaceAll("'", "'\\''")}'";
+
+  /// Mounts the downloaded DMG, replaces the running `.app` bundle cleanly, clears
+  /// quarantine, and relaunches VyseTV. Falls back to opening the DMG if the install
+  /// folder is not writable.
+  Future<void> _installMacOs(File dmg, UpdateInfo u) async {
+    Future<void> openDmgFallback() async {
+      final ok = await launchUrl(Uri.file(dmg.path)).catchError((Object _) => false);
+      if (!ok) throw const _Failed("The disk image couldn't be opened. It's in your temporary folder.");
+      stage = UpdateStage.handedOver;
+      notifyListeners();
+    }
+
+    final targetApp = _macAppBundle();
+    if (targetApp == null) return openDmgFallback();
+
+    // Verify we have permission to write to the parent directory (e.g. /Applications).
+    final parentDir = targetApp.parent;
+    try {
+      final probe = File('${parentDir.path}/.vyse-update-probe');
+      await probe.writeAsString('ok');
+      await probe.delete();
+    } catch (_) {
+      return openDmgFallback();
+    }
+
+    final mountDir = Directory('${dmg.parent.path}/mnt-${u.version}-${DateTime.now().millisecondsSinceEpoch}');
+    await mountDir.create(recursive: true);
+    final attach = await Process.run(
+      'hdiutil',
+      ['attach', '-nobrowse', '-readonly', '-mountpoint', mountDir.path, dmg.path],
+    );
+    if (attach.exitCode != 0) {
+      await mountDir.delete(recursive: true).catchError((Object _) => mountDir);
+      return openDmgFallback();
+    }
+
+    Directory? freshApp;
+    try {
+      await for (final e in mountDir.list()) {
+        if (e is Directory && e.path.endsWith('.app')) {
+          freshApp = e;
+          break;
+        }
+      }
+    } catch (_) {}
+
+    if (freshApp == null) {
+      await Process.run('hdiutil', ['detach', mountDir.path, '-force']).catchError((Object _) => ProcessResult(0, 1, '', ''));
+      await mountDir.delete(recursive: true).catchError((Object _) => mountDir);
+      return openDmgFallback();
+    }
+
+    final script = File('${dmg.parent.path}/vyse-update.sh');
+    final targetQ = _shQuote(targetApp.path);
+    final backupQ = _shQuote('${targetApp.path}.vyse-bak');
+    final freshQ = _shQuote(freshApp.path);
+    final mountQ = _shQuote(mountDir.path);
+    final dmgQ = _shQuote(dmg.path);
+    final scriptQ = _shQuote(script.path);
+
+    await script.writeAsString([
+      '#!/bin/sh',
+      'PID=$pid',
+      'TRIES=0',
+      'while kill -0 "\$PID" 2>/dev/null; do',
+      '  TRIES=\$((TRIES + 1))',
+      '  if [ "\$TRIES" -ge 40 ]; then kill -9 "\$PID" 2>/dev/null || true; break; fi',
+      '  sleep 0.5',
+      'done',
+      'rm -rf $backupQ',
+      'if [ -d $targetQ ]; then mv $targetQ $backupQ; fi',
+      'if ditto $freshQ $targetQ; then',
+      '  rm -rf $backupQ',
+      '  xattr -dr com.apple.quarantine $targetQ 2>/dev/null || true',
+      'else',
+      '  rm -rf $targetQ',
+      '  if [ -d $backupQ ]; then mv $backupQ $targetQ; fi',
+      'fi',
+      'hdiutil detach $mountQ -force >/dev/null 2>&1 || true',
+      'rmdir $mountQ 2>/dev/null || true',
+      'rm -f $dmgQ $scriptQ',
+      'open -n $targetQ',
+      '',
+    ].join('\n'));
+    await Process.run('chmod', ['755', script.path]);
+    await Process.start('/bin/sh', [script.path], mode: ProcessStartMode.detached);
+    await _quit();
   }
 
   /// The installer does the work: it shows its progress, closes VyseTV if it is still open,

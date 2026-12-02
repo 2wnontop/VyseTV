@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import '../net.dart';
 import '../trackers/rate_gate.dart';
+import '../catalog/discover.dart' show GenreFilterMode;
 import '../catalog/tmdb.dart' show Media;
 
 /// Anime from AniList (https://anilist.co): browsing with all of its filters, and full details.
@@ -41,8 +42,51 @@ class AniList {
   }
 
   /// One page of anime matching [q] (30 a page).
+  /// When multiple OR genres are selected (2..5), sends one aliased GraphQL request combining
+  /// each OR branch with any AND/NOT filters so rate limits stay unaffected.
   static Future<AnimeResults> browse(AnimeQuery q, {int page = 1}) async {
-    final args = q.arguments;
+    final orList = q.genres.toList();
+    if (orList.length >= 2 && orList.length <= 5) {
+      final baseArgs = q.argumentsWithoutGenreIn;
+      final varDecls = [
+        '\$page: Int',
+        for (var i = 0; i < baseArgs.length; i++) '\$a$i: ${baseArgs[i].$2}',
+        for (var b = 0; b < orList.length; b++) '\$g$b: [String]',
+      ].join(', ');
+      final sharedCall = [for (var i = 0; i < baseArgs.length; i++) ', ${baseArgs[i].$1}: \$a$i'].join();
+      final pages = [
+        for (var b = 0; b < orList.length; b++)
+          'p$b: Page(page: \$page, perPage: 30) { pageInfo { total hasNextPage }'
+          ' media(type: ANIME, genre_in: \$g$b$sharedCall) { $_card } }',
+      ].join(' ');
+      final vars = <String, Object>{
+        'page': page,
+        for (var i = 0; i < baseArgs.length; i++) 'a$i': baseArgs[i].$3,
+        for (var b = 0; b < orList.length; b++) 'g$b': [orList[b], ...q.genresAnd],
+      };
+      final d = await query('query ($varDecls) { $pages }', vars);
+      final seen = <int>{};
+      final items = <Anime>[];
+      var hasMore = false;
+      var total = 0;
+      for (var b = 0; b < orList.length; b++) {
+        final p = d['p$b'] as Map<String, dynamic>?;
+        if (p == null) continue;
+        final info = p['pageInfo'] as Map<String, dynamic>;
+        if (info['hasNextPage'] == true) hasMore = true;
+        final t = (info['total'] as num?)?.toInt() ?? 0;
+        if (t > total) total = t;
+        for (final m in (p['media'] as List).cast<Map<String, dynamic>>()) {
+          final a = Anime.fromJson(m);
+          if (seen.add(a.id) && q.matchesGenres(a.genres)) items.add(a);
+        }
+      }
+      items.sort(q.compare);
+      return AnimeResults(items, hasMore: hasMore, total: total);
+    }
+
+    final clientOr = orList.length > 5;
+    final args = clientOr ? q.argumentsAndOnly : q.arguments;
     final d = await query(
       'query (\$page: Int${[for (var i = 0; i < args.length; i++) ', \$a$i: ${args[i].$2}'].join()}) {'
       ' Page(page: \$page, perPage: 30) { pageInfo { total hasNextPage }'
@@ -51,8 +95,13 @@ class AniList {
     );
     final p = d['Page'] as Map<String, dynamic>;
     final info = p['pageInfo'] as Map<String, dynamic>;
+    final list = [
+      for (final m in (p['media'] as List).cast<Map<String, dynamic>>())
+        Anime.fromJson(m),
+    ];
+    final filtered = clientOr ? list.where((a) => q.matchesGenres(a.genres)).toList() : list;
     return AnimeResults(
-      [for (final m in (p['media'] as List).cast<Map<String, dynamic>>()) Anime.fromJson(m)],
+      filtered,
       hasMore: info['hasNextPage'] == true,
       total: (info['total'] as num?)?.toInt() ?? 0,
     );
@@ -620,6 +669,7 @@ class AnimeQuery {
     this.search = '',
     this.sort = AnimeSort.trending,
     this.genres = const {},
+    this.genresAnd = const {},
     this.genresNot = const {},
     this.tags = const {},
     this.tagsNot = const {},
@@ -645,6 +695,7 @@ class AnimeQuery {
   final String search;
   final AnimeSort sort;
   final Set<String> genres;
+  final Set<String> genresAnd;
   final Set<String> genresNot;
   final Set<String> tags;
   final Set<String> tagsNot;
@@ -672,6 +723,7 @@ class AnimeQuery {
     String? search,
     AnimeSort? sort,
     Set<String>? genres,
+    Set<String>? genresAnd,
     Set<String>? genresNot,
     Set<String>? tags,
     Set<String>? tagsNot,
@@ -697,6 +749,7 @@ class AnimeQuery {
         search: search ?? this.search,
         sort: sort ?? this.sort,
         genres: genres ?? this.genres,
+        genresAnd: genresAnd ?? this.genresAnd,
         genresNot: genresNot ?? this.genresNot,
         tags: tags ?? this.tags,
         tagsNot: tagsNot ?? this.tagsNot,
@@ -722,17 +775,68 @@ class AnimeQuery {
   /// No filters (the search, the sort and how adult titles are treated stay).
   AnimeQuery cleared() => AnimeQuery(search: search, sort: sort, adult: adult);
 
+  GenreFilterMode genreMode(String name) {
+    if (genres.contains(name)) return GenreFilterMode.or;
+    if (genresAnd.contains(name)) return GenreFilterMode.and;
+    if (genresNot.contains(name)) return GenreFilterMode.not;
+    return GenreFilterMode.off;
+  }
+
+  /// Cycles [name] through off -> OR -> AND -> NOT -> off.
+  AnimeQuery cycleGenre(String name) {
+    final next = genreMode(name).next;
+    final or = {...genres}..remove(name);
+    final and = {...genresAnd}..remove(name);
+    final not = {...genresNot}..remove(name);
+    switch (next) {
+      case GenreFilterMode.or:
+        or.add(name);
+      case GenreFilterMode.and:
+        and.add(name);
+      case GenreFilterMode.not:
+        not.add(name);
+      case GenreFilterMode.off:
+        break;
+    }
+    return copyWith(genres: or, genresAnd: and, genresNot: not);
+  }
+
+  AnimeQuery removeGenre(String name) => copyWith(
+        genres: {...genres}..remove(name),
+        genresAnd: {...genresAnd}..remove(name),
+        genresNot: {...genresNot}..remove(name),
+      );
+
+  bool matchesGenres(Iterable<String> itemGenres) {
+    final set = itemGenres is Set<String> ? itemGenres : itemGenres.toSet();
+    if (genres.isNotEmpty && !genres.any(set.contains)) return false;
+    if (genresAnd.isNotEmpty && !genresAnd.every(set.contains)) return false;
+    if (genresNot.isNotEmpty && genresNot.any(set.contains)) return false;
+    return true;
+  }
+
+  int compare(Anime a, Anime b) => switch (sort) {
+        AnimeSort.trending || AnimeSort.popular => b.popularity.compareTo(a.popularity),
+        AnimeSort.score => (b.score ?? -1).compareTo(a.score ?? -1),
+        AnimeSort.favourites => b.favourites.compareTo(a.favourites),
+        AnimeSort.newest => (b.started?.millisecondsSinceEpoch ?? b.year ?? 0)
+            .compareTo(a.started?.millisecondsSinceEpoch ?? a.year ?? 0),
+        AnimeSort.added => b.id.compareTo(a.id),
+        AnimeSort.title => a.romaji.toLowerCase().compareTo(b.romaji.toLowerCase()),
+      };
+
   /// Adult titles and their genre and tags taken out (the 18+ switch is off).
   AnimeQuery withoutAdult(Set<String> adultTags) => copyWith(
         adult: AdultFilter.hide,
         genres: genres.difference(adultGenres),
+        genresAnd: genresAnd.difference(adultGenres),
         genresNot: genresNot.difference(adultGenres),
         tags: tags.difference(adultTags),
         tagsNot: tagsNot.difference(adultTags),
       );
 
   int get activeFilters => [
-        genres.length + genresNot.length,
+        genres.length + genresAnd.length + genresNot.length,
         tags.length + tagsNot.length,
         formats.length,
         statuses.length,
@@ -752,9 +856,7 @@ class AnimeQuery {
   /// AniList's ids for the picked streaming services, filled in by the filter panel.
   static final streamingIds = <String, List<int>>{};
 
-  /// The filters that are set, as (AniList argument, GraphQL type, value). Only these go into
-  /// the query: AniList fails on several of its arguments when they're sent empty.
-  List<(String, String, Object)> get arguments {
+  List<(String, String, Object)> _buildArguments({Set<String>? genreIn}) {
     final out = <(String, String, Object)>[];
     void add(String arg, String type, Object? v) {
       if (v == null || (v is Iterable && v.isEmpty)) return;
@@ -766,7 +868,7 @@ class AnimeQuery {
     add('search', 'String', search.trim().isEmpty ? null : search.trim());
     // best match first while searching, unless another order was picked
     add('sort', '[MediaSort]', search.trim().isNotEmpty && sort == AnimeSort.trending ? const ['SEARCH_MATCH'] : sort.keys);
-    add('genre_in', '[String]', genres);
+    add('genre_in', '[String]', genreIn);
     add('genre_not_in', '[String]', genresNot);
     add('tag_in', '[String]', tags);
     add('tag_not_in', '[String]', tagsNot);
@@ -794,6 +896,14 @@ class AnimeQuery {
     add('minimumTagRank', 'Int', tags.isEmpty && tagsNot.isEmpty ? null : tagRank);
     return out;
   }
+
+  /// The filters that are set, as (AniList argument, GraphQL type, value). Only these go into
+  /// the query: AniList fails on several of its arguments when they're sent empty.
+  List<(String, String, Object)> get arguments => _buildArguments(genreIn: {...genres, ...genresAnd});
+
+  List<(String, String, Object)> get argumentsWithoutGenreIn => _buildArguments();
+
+  List<(String, String, Object)> get argumentsAndOnly => _buildArguments(genreIn: genresAnd);
 }
 
 const _card = '''

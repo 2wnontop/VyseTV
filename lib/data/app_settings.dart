@@ -108,12 +108,27 @@ class AppSettings {
   // Party: people whose messages make no sound or notification (user ids, comma-separated)
   static final partyMuted = Setting<String>('party.muted', '');
 
+  // Temporary Private Friends & Watch Together plugin in Party (toggleable in Settings > About)
+  static final peerFriends = Setting<bool>('party.peerFriends', true);
+
   // Anime: adult titles may show (turned on in the filters, after saying you're 18 or older)
   static final animeAdult = Setting<bool>('anime.adult', false);
 
   // Anime: the audio language to start on ('' = the original; 'English', 'Hindi': that dub,
   // when there is one), as last picked by hand
   static final animeAudio = Setting<String>('anime.audio', '');
+
+  // Anime: the server to try first ('' = default order)
+  static final animePreferredServer = Setting<String>('anime.preferredServer', '');
+
+  // Anime: preferred subtitle track ('<provider>|<release>', or bare '<provider>', '' = auto)
+  static final animeCaptionProvider = Setting<String>('anime.captionProvider', '');
+
+  // Films & TV: preferred source id ('' = default order), audio language ('' = original),
+  // and preferred subtitle track ('<provider>|<release>', '' = auto)
+  static final filmPreferredServer = Setting<String>('film.preferredServer', '');
+  static final filmAudio = Setting<String>('film.audio', '');
+  static final filmSubtitleSource = Setting<String>('film.subtitleSource', '');
 
   // Stremio addons you installed (JSON list; their links can hold your debrid keys, so they
   // travel only to your own account)
@@ -122,6 +137,9 @@ class AppSettings {
   // Playback
   static final streamingMode = Setting<bool>('play.streaming', true);
   static final autoNext = Setting<bool>('play.autoNext', true);
+  static final autoNextSeconds = Setting<int>('play.autoNextSeconds', 10);
+  static final contentWarning = Setting<bool>('play.contentWarning', true);
+  static final gameController = Setting<bool>('input.gamepad', true);
   static final autoplayBest = Setting<bool>('play.autoplayBest', false);
   // Your own order for it (AutoplayOrder): its steps as JSON, '' for the built-in order; and
   // whether something outside your steps may play when none of them has a source
@@ -216,6 +234,8 @@ class AppSettings {
   static final renderer = Setting<String>('device.renderer', '');
   // The picture's shape on this screen: 'fit', 'fill' or 'stretch' (screens/player/picture_shape.dart).
   static final pictureShape = Setting<String>('device.shape', 'fit');
+  // Video brightness for episodes and movies on this device (50%–200%, 100% = normal).
+  static final videoBrightness = Setting<int>('device.brightness', 100);
   // A phone or tablet: the player turns the screen sideways as it opens (off: it goes the way
   // the device is held)
   static final playSideways = Setting<bool>('device.playSideways', true);
@@ -241,6 +261,7 @@ class AppSettings {
   // Updates: whether VyseTV looks for a newer version by itself, and a version you said no to.
   static final updateAuto = Setting<bool>('device.update.auto', true);
   static final updateSkipped = Setting<String>('device.update.skipped', '');
+  static final pluginUpdateSkipped = Setting<String>('device.pluginUpdate.skipped', '');
 
   // Addons: when their manifests were last read again (ms since 1970), to keep them current.
   static final addonsRefreshed = Setting<int>('device.addons.refreshed', 0);
@@ -290,14 +311,14 @@ class AppSettings {
   static List<Setting<Object?>> get _all => [
         displayName, avatarUrl, avatarLabel, themeId, themeMode, themeStyle, phoneNav, uiScale, navOrder, navOff,
         homeCards, homeCardSize, homeHero, homeCategories, homeLogos, homeNames,
-        addons, streamingMode, autoNext, autoplayBest, autoplayOrder, autoplayRest, autoSubtitles, seekSeconds, skipButtonsOff, p2pStreaming, sourceOrder, sourcesOff, trackAniList, trackRewatches, simklScrobble, simklList, simklHistory,
+        addons, streamingMode, autoNext, autoNextSeconds, contentWarning, gameController, autoplayBest, autoplayOrder, autoplayRest, autoSubtitles, seekSeconds, skipButtonsOff, p2pStreaming, sourceOrder, sourcesOff, trackAniList, trackRewatches, simklScrobble, simklList, simklHistory,
         traktScrobble, traktList, traktHistory,
         subtitleLanguage, autoSyncSubtitles, subtitleSize, subtitleColor,
         subtitleBackground, subtitleFont, subtitleBold, subtitleItalic, subtitleBackColor, subtitleOutline, subtitleOutlineColor,
         subtitleShadow, subtitleShadowColor, subtitleBlur, subtitleSpacing, subtitleTop, subtitleLift, subtitleOnPicture, subtitleAss,
-        audioDelayMs, audioPassthrough, audioChannels, hdrOutput, matchRefreshRate, playerEngine, mpvHandOver, tvConverter, videoDecoding, leanMotion, frameTiming, renderer, pictureShape, playSideways, autoPip, volumeLevelling,
-        upscaler, ambientLight, partyLibrary, musicAutoplay, debridProvider, debridOn, updateAuto, updateSkipped, addonsRefreshed,
-        torrentMemory, torrentPreload, torrentConnections, torrentUpload, torrentTrackers, publicTrackers, myListGrid, myListSort, partyMembers, partySounds, partyMuted, animeAdult, animeAudio,
+        audioDelayMs, audioPassthrough, audioChannels, hdrOutput, matchRefreshRate, playerEngine, mpvHandOver, tvConverter, videoDecoding, leanMotion, frameTiming, renderer, pictureShape, videoBrightness, playSideways, autoPip, volumeLevelling,
+        upscaler, ambientLight, partyLibrary, musicAutoplay, debridProvider, debridOn, updateAuto, updateSkipped, pluginUpdateSkipped, addonsRefreshed,
+        torrentMemory, torrentPreload, torrentConnections, torrentUpload, torrentTrackers, publicTrackers, myListGrid, myListSort, partyMembers, partySounds, partyMuted, peerFriends, animeAdult, animeAudio, animePreferredServer, animeCaptionProvider, filmPreferredServer, filmAudio, filmSubtitleSource,
         usenetAllowPrivate, usenetSearchUserAgent, usenetDownloadUserAgent, usenetFallback, usenetFallbackMax, usenetHoleFilling, usenetMaxMissing,
         usenetMaxConsecutiveMissing, usenetPrefetch, usenetCacheNzb, usenetFastMkv, usenetFastNzb, usenetPrewarm, usenetProfile, usenetReadAhead, usenetMaxConnections,
         dns, dnsUrl, discord, discordTitles,
@@ -308,6 +329,13 @@ class AppSettings {
     for (final s in _all) {
       final v = p.get(s.key);
       if (v != null && (s.fallback == null || v.runtimeType == s.fallback.runtimeType)) s.value = v;
+    }
+    if (animeAudio.value.toLowerCase() == 'japanese') animeAudio.set('');
+    if (autoNextSeconds.value < 3 || autoNextSeconds.value > 60) {
+      autoNextSeconds.set(autoNextSeconds.value.clamp(3, 60));
+    }
+    if (videoBrightness.value < 50 || videoBrightness.value > 200) {
+      videoBrightness.set(videoBrightness.value.clamp(50, 200));
     }
   }
 
@@ -341,6 +369,7 @@ class AppSettings {
     var v = data['v'];
     if (v is double && s.fallback is int) v = v.toInt();
     try {
+      if (s == animeAudio && v is String && v.toLowerCase() == 'japanese') v = '';
       s.set(v);
     } catch (_) {
       // wrong type from an older build: keep ours

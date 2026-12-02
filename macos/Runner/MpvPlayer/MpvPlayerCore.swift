@@ -1,5 +1,6 @@
 import AVFoundation
 import Cocoa
+import CoreImage
 import Libmpv
 import QuartzCore
 
@@ -43,6 +44,10 @@ class MpvPlayerCore: MpvPlayerCoreBase {
   /// The viewer's zoom, kept so the display layer gets it back after PiP,
   /// which shows the whole picture.
   private var videoZoomScale = 1.0
+  /// Viewer brightness percentage (50–200, 100 = normal). Applied with Core Image
+  /// on the display layer only when away from 100%, keeping passthrough untouched
+  /// at the default setting.
+  private var videoBrightnessPercent = 100.0
 
   /// True while any reason (occlusion, screen sleep) requires the layer hidden.
   private var hasLayerHideReason: Bool {
@@ -188,6 +193,7 @@ class MpvPlayerCore: MpvPlayerCoreBase {
     setContainerHidden(!visible || hasLayerHideReason)
     if visible {
       recoverDisplayLayerIfNeeded()
+      applyVideoBrightness()
     }
     MpvLog.debug("[MpvPlayerCore] setVisible(\(visible), restoreOnWindowVisible: \(restoreOnWindowVisible))")
   }
@@ -254,6 +260,50 @@ class MpvPlayerCore: MpvPlayerCoreBase {
     }
   }
 
+  func setVideoBrightness(_ percent: Double) {
+    let clamped = min(max(percent, 50.0), 200.0)
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      self.videoBrightnessPercent = clamped
+      self.applyVideoBrightness()
+    }
+  }
+
+  private func applyVideoBrightness() {
+    guard let containerLayer, let videoLayer, videoLayer.superlayer === containerLayer else { return }
+    let active = abs(videoBrightnessPercent - 100.0) >= 0.5
+    withoutLayerAnimations {
+      if !active {
+        videoLayer.filters = nil
+        window?.contentView?.layerUsesCoreImageFilters = false
+        return
+      }
+      window?.contentView?.layerUsesCoreImageFilters = true
+      var filters: [CIFilter] = []
+      if videoBrightnessPercent > 100.0 {
+        let t = (videoBrightnessPercent - 100.0) / 100.0
+        if let gamma = CIFilter(name: "CIGammaAdjust") {
+          gamma.setDefaults()
+          gamma.setValue(1.0 - t * 0.42, forKey: "inputPower")
+          filters.append(gamma)
+        }
+        if let exposure = CIFilter(name: "CIExposureAdjust") {
+          exposure.setDefaults()
+          exposure.setValue(t * 1.15, forKey: kCIInputEVKey)
+          filters.append(exposure)
+        }
+      } else {
+        let t = (100.0 - videoBrightnessPercent) / 50.0
+        if let exposure = CIFilter(name: "CIExposureAdjust") {
+          exposure.setDefaults()
+          exposure.setValue(-t * 1.35, forKey: kCIInputEVKey)
+          filters.append(exposure)
+        }
+      }
+      videoLayer.filters = filters.isEmpty ? nil : filters
+    }
+  }
+
   /// Hands the display layer and vo_avfoundation's OSD layer beside it to the
   /// PiP window, which sizes them from then on. They leave unzoomed: PiP
   /// shows the whole picture.
@@ -262,6 +312,7 @@ class MpvPlayerCore: MpvPlayerCoreBase {
     withoutLayerAnimations {
       containerLayer.masksToBounds = false
       videoLayer?.transform = CATransform3DIdentity
+      videoLayer?.filters = nil
       layers.forEach { $0.removeFromSuperlayer() }
     }
     return layers
@@ -278,6 +329,7 @@ class MpvPlayerCore: MpvPlayerCoreBase {
       attachContainerLayer(to: contentLayer, frame: contentView.bounds)
     }
     applyVideoZoom()
+    applyVideoBrightness()
     recoverDisplayLayerIfNeeded()
   }
 
@@ -311,8 +363,18 @@ class MpvPlayerCore: MpvPlayerCoreBase {
     // torn down can stop the display for good: WindowServer's watchdog
     // fires and the Mac panics (upstream issue 2823).
     setContainerHidden(true)
+    let hostView = window?.contentView
     let container = containerLayer
     let layer = videoLayer
+    if Thread.isMainThread {
+      layer?.filters = nil
+      hostView?.layerUsesCoreImageFilters = false
+    } else {
+      DispatchQueue.main.async {
+        layer?.filters = nil
+        hostView?.layerUsesCoreImageFilters = false
+      }
+    }
     disposeSharedState(destroySynchronously: false) {
       DispatchQueue.main.asyncAfter(deadline: .now() + Self.layerRetireDelay) {
         layer?.removeFromSuperlayer()

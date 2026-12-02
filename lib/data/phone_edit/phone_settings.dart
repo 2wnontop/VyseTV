@@ -1032,6 +1032,14 @@ List<PhoneSection> phoneSections({required List<SubtitleFontChoice> fonts}) {
       ),
       _Toggle(AppSettings.p2pStreaming, 'P2P streaming', 'Play torrent sources. You connect directly to other people, who can see your IP address'),
       _Toggle(AppSettings.autoNext, 'Auto next episode', 'Play the next episode when one ends'),
+      _Choice<int>(
+        AppSettings.autoNextSeconds,
+        'Auto next countdown',
+        [for (final s in const [5, 10, 15, 20, 30, 60]) (s, '${s}s')],
+        sub: 'Wait before playing the next episode',
+      ),
+      _Toggle(AppSettings.contentWarning, 'Content warning', 'Show advisory (violence, profanity, nudity, alcohol/drugs) when playback starts'),
+      _Toggle(AppSettings.gameController, 'Game controller', 'Navigate with Xbox, PlayStation, or other controllers (A/✕ Select · B/○ Back · LB/RB Episodes · LT/RT Seek)'),
       _Toggle(AppSettings.autoSubtitles, 'Auto-enable subtitles', 'Turn on captions in your language when a video starts'),
       _Choice<int>(AppSettings.seekSeconds, 'Seek amount', [for (final s in const [5, 10, 15, 30]) (s, '${s}s')], sub: 'Per skip, with left and right in the player'),
       _Group('Skip buttons the player offers'),
@@ -1203,6 +1211,7 @@ List<PhoneSection> phoneSections({required List<SubtitleFontChoice> fonts}) {
       _Toggle(AppSettings.partyLibrary, 'Show my library', 'Your Party profile shows your My List, liked songs, public playlists and the artists you follow'),
       _Toggle(AppSettings.musicAutoplay, 'Music autoplay', 'When your queue runs out, keep playing songs like the last one.'),
       _Toggle(AppSettings.partySounds, 'Party sounds', 'For people coming and going, and for messages'),
+      _Toggle(AppSettings.peerFriends, 'Private Friends & Watch Together', 'Temporary community party chat and watch sync. Turn off for original Party'),
       _Toggle(AppSettings.updateAuto, 'Check for updates automatically', 'Looks for a new version when VyseTV starts, and tells you'),
     ]),
   ];

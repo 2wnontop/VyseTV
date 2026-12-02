@@ -21,17 +21,18 @@ import 'torrent_file_dialog.dart' show bytesLabel;
 /// and Down scroll the release notes when there is more of them than fits; Back is Later while
 /// nothing is under way. Nothing behind it moves, and when it closes focus is where it was.
 /// test/dpad/t4_journeys_update_test.dart holds it to all of that.
-Future<void> showUpdateDialog(BuildContext context) async {
+Future<void> showUpdateDialog(BuildContext context, {Updater? updater}) async {
+  final target = updater ?? Updater.instance;
   if (_open) return;
   _open = true;
-  Updater.instance.shownThisRun = true;
+  target.shownThisRun = true;
   try {
     await showDialog<void>(
       context: context,
       useRootNavigator: true,
       barrierDismissible: false,
       barrierColor: Colors.black.withValues(alpha: .6),
-      builder: (_) => const _UpdateDialog(),
+      builder: (_) => _UpdateDialog(updater: target),
     );
   } finally {
     _open = false;
@@ -41,7 +42,8 @@ Future<void> showUpdateDialog(BuildContext context) async {
 bool _open = false;
 
 class _UpdateDialog extends StatefulWidget {
-  const _UpdateDialog();
+  const _UpdateDialog({required this.updater});
+  final Updater updater;
 
   @override
   State<_UpdateDialog> createState() => _UpdateDialogState();
@@ -76,9 +78,9 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     final size = MediaQuery.sizeOf(context);
     final tv = PlatformDetector.isTV();
     return ListenableBuilder(
-      listenable: Updater.instance,
+      listenable: widget.updater,
       builder: (context, _) {
-        final up = Updater.instance;
+        final up = widget.updater;
         final u = up.info;
         final stage = up.stage;
         void close() => Navigator.of(context, rootNavigator: true).pop();
@@ -88,7 +90,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         final List<Widget> actions;
         switch (stage) {
           case UpdateStage.downloading || UpdateStage.verifying:
-            title = stage == UpdateStage.verifying ? 'Checking the download' : 'Downloading VyseTV ${u?.version ?? ''}';
+            title = stage == UpdateStage.verifying ? 'Checking the download' : 'Downloading ${up.label} ${u?.version ?? ''}';
             final total = up.file?.size ?? 0;
             body = [
               ClipRRect(
@@ -113,7 +115,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             ];
             actions = [if (stage == UpdateStage.downloading) TextButton(key: const ValueKey('cancel'), onPressed: up.cancel, child: const Text('Cancel'))];
           case UpdateStage.installing:
-            title = Platform.isWindows || Platform.isLinux ? 'Restarting VyseTV' : 'Installing';
+            title = Platform.isWindows || Platform.isLinux || Platform.isMacOS ? 'Restarting VyseTV' : 'Installing';
             body = [
               Row(
                 children: [
@@ -147,7 +149,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
               if (up.newer != null) _primary('Try again', up.update),
             ];
           case UpdateStage.available when u != null:
-            title = 'VyseTV ${u.version} is ready';
+            title = '${up.label} ${u.version} is ready';
             body = [
               Text(
                 ['You have ${up.current}', if (u.date.isNotEmpty) 'released ${u.date}', if ((up.file?.size ?? 0) > 0) bytesLabel(up.file!.size)].join('  ·  '),
@@ -204,13 +206,13 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                 child: const Text('Skip this version'),
               ),
               TextButton(key: const ValueKey('later'), onPressed: close, child: const Text('Later')),
-              _primary('Update', up.update),
+              _primary('Update now', up.update),
             ];
           default:
             title = up.stage == UpdateStage.checking ? 'Checking for updates' : "You're up to date";
             body = [
               Text(
-                up.stage == UpdateStage.checking ? 'One moment.' : 'VyseTV ${up.current} is the newest version.',
+                up.stage == UpdateStage.checking ? 'One moment.' : '${up.label} ${up.current} is the newest version.',
                 style: TextStyle(color: VyseColors.textDim, height: 1.5),
               ),
             ];

@@ -442,6 +442,7 @@ class PlayerDock extends StatelessWidget {
     required this.onSources,
     required this.onSettings,
     this.onEpisodes,
+    this.onPrev,
     this.onNext,
     this.onFullscreen,
     this.fullscreen = false,
@@ -469,6 +470,7 @@ class PlayerDock extends StatelessWidget {
   final VoidCallback onSources;
   final VoidCallback onSettings;
   final VoidCallback? onEpisodes;
+  final VoidCallback? onPrev;
   final VoidCallback? onNext;
   final VoidCallback? onFullscreen;
 
@@ -482,8 +484,8 @@ class PlayerDock extends StatelessWidget {
     };
     return LayoutBuilder(
       builder: (context, c) {
-        final wide = c.maxWidth >= 860; // everything
-        final mid = c.maxWidth >= 620; // the slider and the shortcuts go first
+        final wide = c.maxWidth >= 930; // everything
+        final mid = c.maxWidth >= 690; // the slider and the shortcuts go first
         return SizedBox(
           height: 60,
           child: Stack(
@@ -495,6 +497,7 @@ class PlayerDock extends StatelessWidget {
                   const Spacer(),
                   _Capsule(
                     children: [
+                      if (onPrev != null) _Tool(icon: Icons.skip_previous_rounded, tooltip: 'Previous episode (P)', onTap: onPrev!),
                       if (onNext != null) _Tool(icon: Icons.skip_next_rounded, tooltip: 'Next episode (N)', onTap: onNext!),
                       if (onEpisodes != null) _Tool(icon: Icons.video_library_outlined, tooltip: 'Episodes (E)', onTap: onEpisodes!),
                       _Tool(
@@ -544,17 +547,20 @@ class TvDock extends StatelessWidget {
     required this.paused,
     required this.subtitlesOn,
     required this.onPause,
+    this.onDefaults,
     required this.onSubtitles,
     required this.onAudio,
     required this.onSources,
     required this.onSettings,
     this.onInfo,
     this.onEpisodes,
+    this.onPrev,
     this.onNext,
   });
   final bool paused;
   final bool subtitlesOn;
   final VoidCallback onPause;
+  final VoidCallback? onDefaults;
   final VoidCallback onSubtitles;
   final VoidCallback onAudio;
   final VoidCallback onSources;
@@ -563,6 +569,7 @@ class TvDock extends StatelessWidget {
   /// Stream info and the report card: the last key, for when something won't play.
   final VoidCallback? onInfo;
   final VoidCallback? onEpisodes;
+  final VoidCallback? onPrev;
   final VoidCallback? onNext;
 
   @override
@@ -576,6 +583,7 @@ class TvDock extends StatelessWidget {
         children: [
         // (the names are the desktop's, keys and all: they are what a screen reader says)
         _TvKey(icon: paused ? Icons.play_arrow_rounded : Icons.pause_rounded, tooltip: 'Play / pause (Space)', onTap: onPause, first: true),
+        if (onPrev != null) _TvKey(icon: Icons.skip_previous_rounded, tooltip: 'Previous episode (P)', onTap: onPrev!),
         if (onNext != null) _TvKey(icon: Icons.skip_next_rounded, tooltip: 'Next episode (N)', onTap: onNext!),
         if (onEpisodes != null) _TvKey(icon: Icons.video_library_outlined, tooltip: 'Episodes (E)', onTap: onEpisodes!),
         _TvKey(
@@ -586,6 +594,7 @@ class TvDock extends StatelessWidget {
         ),
         _TvKey(icon: Icons.graphic_eq_rounded, tooltip: 'Audio', onTap: onAudio),
         _TvKey(icon: Icons.stream_rounded, tooltip: 'Sources', onTap: onSources),
+        if (onDefaults != null) _TvKey(icon: Icons.bookmark_border_rounded, tooltip: 'Defaults', onTap: onDefaults!),
         _TvKey(icon: Icons.tune_rounded, tooltip: 'Settings (S)', onTap: onSettings),
         if (onInfo != null) _TvKey(icon: Icons.info_outline_rounded, tooltip: 'Stream info', onTap: onInfo!),
         ],
@@ -647,6 +656,7 @@ class PhoneTools extends StatelessWidget {
     required this.onAudio,
     required this.onSettings,
     this.onEpisodes,
+    this.onPrev,
     this.onNext,
     this.shapeLabel,
     this.onShape,
@@ -658,6 +668,7 @@ class PhoneTools extends StatelessWidget {
   final VoidCallback onAudio;
   final VoidCallback onSettings;
   final VoidCallback? onEpisodes;
+  final VoidCallback? onPrev;
   final VoidCallback? onNext;
 
   /// The picture's shape, when it isn't Fit ("Fill"): the button shows it's in use.
@@ -680,6 +691,7 @@ class PhoneTools extends StatelessWidget {
         _Tool(icon: Icons.graphic_eq_rounded, tooltip: 'Audio', onTap: onAudio),
         _Tool(icon: Icons.tune_rounded, tooltip: 'Settings', onTap: onSettings),
         if (onEpisodes != null) _Tool(icon: Icons.video_library_outlined, tooltip: 'Episodes', onTap: onEpisodes!),
+        if (onPrev != null) _Tool(icon: Icons.skip_previous_rounded, tooltip: 'Previous episode', onTap: onPrev!),
         if (onNext != null) _Tool(icon: Icons.skip_next_rounded, tooltip: 'Next episode', onTap: onNext!),
         if (onShape != null) _Tool(icon: Icons.aspect_ratio_rounded, tooltip: 'Aspect ratio', on: shapeLabel != null, onTap: onShape!),
         if (onRotate != null)

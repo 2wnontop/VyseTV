@@ -45,8 +45,11 @@ import 'core/nav.dart' show rootNavigatorKey;
 import 'core/logs/perf.dart';
 import 'core/theme.dart';
 import 'core/tv_theme.dart' show tvLook;
+import 'data/party/peer_friends.dart';
 import 'dpad/dpad_root.dart';
+import 'dpad/gamepad_service.dart';
 import 'dpad/input_mode_tracker.dart';
+import 'screens/party/watch_invite_overlay.dart';
 import 'core/platform/apple_tv.dart';
 import 'core/platform/device_performance.dart';
 import 'core/platform/platform_detector.dart' show PlatformDetector, TvDetectionService;
@@ -223,6 +226,16 @@ Future<void> main() async {
   }
 
   runApp(const VyseApp());
+  GamepadService.instance.attach();
+  void syncPeerFriends() {
+    if (AppSettings.peerFriends.value) {
+      unawaited(PeerFriendsService.instance.initialize());
+    } else {
+      PeerFriendsService.instance.pause();
+    }
+  }
+  syncPeerFriends();
+  AppSettings.peerFriends.addListener(syncPeerFriends);
   // (an LG TV: the remote's Back key is asked for again once the first page is up)
   if (WebOS.isTv) WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(WebosWindow.keepBackKey()));
   // (an Android TV: a renderer picked in Settings drew, so it stays picked)
@@ -274,7 +287,16 @@ class VyseApp extends StatelessWidget {
                 return FrameTimingReadout(
                   child: InterfaceScale(
                     child: _TvTextSize(
-                      child: MacFullScreenScope(child: withThemeAccent(DpadRoot(onBack: () => rootNavigatorKey.currentState?.maybePop(), child: child ?? const SizedBox.shrink()))),
+                      child: MacFullScreenScope(
+                        child: withThemeAccent(
+                          WatchInviteOverlay(
+                            child: DpadRoot(
+                              onBack: () => rootNavigatorKey.currentState?.maybePop(),
+                              child: child ?? const SizedBox.shrink(),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 );

@@ -150,19 +150,30 @@ class _AppShellState extends State<AppShell> {
   /// Someone new asked to be friends (the first load only notes who's already waiting).
   /// A newer version turned up (the check runs by itself after start-up): the update box comes
   /// up once, when nothing else is over the app. Over a player or another box it waits.
-  void _updateChanged() {
-    final u = Updater.instance.newer;
-    if (u == null || Updater.instance.stage != UpdateStage.available || _updateOffered || !Updater.instance.shouldOffer(u)) return;
-    _updateOffered = true;
+  void _updateChanged() => _offerUpdateFor(Updater.instance);
+
+  void _pluginUpdateChanged() => _offerUpdateFor(Updater.plugins);
+
+  bool _pluginUpdateOffered = false;
+
+  void _offerUpdateFor(Updater up) {
+    final u = up.newer;
+    final alreadyOffered = up.isPlugins ? _pluginUpdateOffered : _updateOffered;
+    if (u == null || up.stage != UpdateStage.available || alreadyOffered || !up.shouldOffer(u)) return;
+    if (up.isPlugins) {
+      _pluginUpdateOffered = true;
+    } else {
+      _updateOffered = true;
+    }
     void offer([int tries = 0]) {
       // opened from Settings in the meantime, or no longer on offer: nothing to bring up
-      if (!mounted || Updater.instance.shownThisRun || Updater.instance.newer == null || Updater.instance.busy) return;
+      if (!mounted || up.shownThisRun || up.newer == null || up.busy) return;
       if (Navigator.of(context, rootNavigator: true).canPop()) {
         // something is open on top (the player, a dialog): look again in a while
         if (tries < 40) Timer(const Duration(minutes: 3), () => offer(tries + 1));
         return;
       }
-      showUpdateDialog(context);
+      showUpdateDialog(context, updater: up);
     }
 
     WidgetsBinding.instance.addPostFrameCallback((_) => offer());
@@ -297,6 +308,8 @@ class _AppShellState extends State<AppShell> {
     FloatingLayer.onLeave = () => Dpad.enter(_navRegion);
     Updater.instance.addListener(_updateChanged);
     unawaited(Updater.instance.initialize());
+    Updater.plugins.addListener(_pluginUpdateChanged);
+    unawaited(Updater.plugins.initialize());
     if (AppleTv.isTv) FocusManager.instance.addListener(_menuToSystem);
     // a tapped notification: the conversation, or the room, in the Party tab (also when the
     // navbar hides Party: it opens anyway, with nothing lit in the bar)
@@ -375,6 +388,7 @@ class _AppShellState extends State<AppShell> {
     NavLayout.changes.removeListener(_layoutChanged);
     hideBottomBar.removeListener(_barAsked);
     Updater.instance.removeListener(_updateChanged);
+    Updater.plugins.removeListener(_pluginUpdateChanged);
     if (AppleTv.isTv) {
       FocusManager.instance.removeListener(_menuToSystem);
       AppleTv.setMenuToSystem(false);

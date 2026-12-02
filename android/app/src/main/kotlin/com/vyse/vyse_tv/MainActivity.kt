@@ -15,7 +15,9 @@ import android.os.SystemClock
 import android.util.Log
 import android.speech.RecognizerIntent
 import android.util.Rational
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -66,6 +68,12 @@ class MainActivity : FlutterActivity() {
   private var autoPipReady = false
   private var autoPipWidth = 16
   private var autoPipHeight = 9
+
+  private var gamepadChannel: MethodChannel? = null
+  private var gamepadHatX = 0
+  private var gamepadHatY = 0
+  private var gamepadLtDown = false
+  private var gamepadRtDown = false
 
   // Voice search (lib/widgets/voice_search.dart): the answer waiting for Android's "Speak now"
   private var pendingVoice: MethodChannel.Result? = null
@@ -266,6 +274,11 @@ class MainActivity : FlutterActivity() {
   override fun onStop() {
     activityStarted = false
     if (TvDetection.isTv(this)) flutterSurfaceReconnectPending = true
+    gamepadHatX = 0
+    gamepadHatY = 0
+    gamepadLtDown = false
+    gamepadRtDown = false
+    gamepadChannel?.invokeMethod("reset", null)
     super.onStop()
   }
 
@@ -312,6 +325,7 @@ class MainActivity : FlutterActivity() {
     externalPlayerChannel.attach(flutterEngine.dartExecutor.binaryMessenger)
     // VyseTV: music and audiobooks in the media notification and on the lock screen (phones)
     NowPlayingBridge.attach(flutterEngine.dartExecutor.binaryMessenger, this)
+    gamepadChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vyse/gamepad")
 
     // Upstream's device signals: lib/core/platform/device_performance.dart picks the lighter
     // visual tier from them on a weak box (no focus glow, instant focus animations, smaller caches)
@@ -491,6 +505,64 @@ class MainActivity : FlutterActivity() {
     if (!externalPlayerChannel.onActivityResult(requestCode, resultCode, data)) {
       super.onActivityResult(requestCode, resultCode, data)
     }
+  }
+
+  override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+    val isGamepad = (event.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
+      (event.source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+    if (isGamepad && event.action == MotionEvent.ACTION_MOVE) {
+      val ch = gamepadChannel
+      if (ch != null) {
+        val hatX = when {
+          event.getAxisValue(MotionEvent.AXIS_HAT_X) > 0.5f -> 1
+          event.getAxisValue(MotionEvent.AXIS_HAT_X) < -0.5f -> -1
+          else -> 0
+        }
+        val hatY = when {
+          event.getAxisValue(MotionEvent.AXIS_HAT_Y) > 0.5f -> 1
+          event.getAxisValue(MotionEvent.AXIS_HAT_Y) < -0.5f -> -1
+          else -> 0
+        }
+        if (hatX != gamepadHatX) {
+          if (gamepadHatX == -1) ch.invokeMethod("event", mapOf("button" to "left", "down" to false))
+          if (gamepadHatX == 1) ch.invokeMethod("event", mapOf("button" to "right", "down" to false))
+          gamepadHatX = hatX
+          if (hatX == -1) ch.invokeMethod("event", mapOf("button" to "left", "down" to true))
+          if (hatX == 1) ch.invokeMethod("event", mapOf("button" to "right", "down" to true))
+        }
+        if (hatY != gamepadHatY) {
+          if (gamepadHatY == -1) ch.invokeMethod("event", mapOf("button" to "up", "down" to false))
+          if (gamepadHatY == 1) ch.invokeMethod("event", mapOf("button" to "down", "down" to false))
+          gamepadHatY = hatY
+          if (hatY == -1) ch.invokeMethod("event", mapOf("button" to "up", "down" to true))
+          if (hatY == 1) ch.invokeMethod("event", mapOf("button" to "down", "down" to true))
+        }
+
+        val lx = event.getAxisValue(MotionEvent.AXIS_X).toDouble()
+        val ly = (-event.getAxisValue(MotionEvent.AXIS_Y)).toDouble()
+        ch.invokeMethod("stick", mapOf("x" to lx, "y" to ly))
+
+        val lt = maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE))
+        if (!gamepadLtDown && lt > 0.5f) {
+          gamepadLtDown = true
+          ch.invokeMethod("event", mapOf("button" to "lt", "down" to true))
+        } else if (gamepadLtDown && lt < 0.3f) {
+          gamepadLtDown = false
+          ch.invokeMethod("event", mapOf("button" to "lt", "down" to false))
+        }
+
+        val rt = maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS))
+        if (!gamepadRtDown && rt > 0.5f) {
+          gamepadRtDown = true
+          ch.invokeMethod("event", mapOf("button" to "rt", "down" to true))
+        } else if (gamepadRtDown && rt < 0.3f) {
+          gamepadRtDown = false
+          ch.invokeMethod("event", mapOf("button" to "rt", "down" to false))
+        }
+        return true
+      }
+    }
+    return super.dispatchGenericMotionEvent(event)
   }
 
   override fun onDestroy() {

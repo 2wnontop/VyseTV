@@ -12,6 +12,7 @@ import '../../core/tv_theme.dart';
 import '../../dpad/dpad_root.dart' show backBindings;
 import '../../dpad/dpad_traversal.dart';
 import '../../dpad/input_mode_tracker.dart';
+import '../../data/catalog/discover.dart';
 import '../../data/catalog/meta_addons.dart';
 import '../../data/catalog/tmdb.dart';
 import '../../data/sources/addons.dart';
@@ -605,6 +606,34 @@ class _IdleState extends State<_Idle> {
   late CatalogRef? _from = _source;
   late bool _tmdb = Addons.tmdbOn;
   late Future<List<Media>> _trending = _load();
+  DiscoverQuery _filter = const DiscoverQuery();
+  DiscoverController? _filtered;
+
+  bool get _hasFilter => _filter != const DiscoverQuery();
+
+  void _setFilter(DiscoverQuery next, {bool debounce = false}) {
+    if (next == _filter) return;
+    setState(() {
+      _filter = next;
+      if (!_hasFilter) {
+        _filtered?.dispose();
+        _filtered = null;
+      } else if (_filtered == null) {
+        _filtered = DiscoverController(next);
+      } else {
+        _filtered!.update(next, debounce: debounce);
+      }
+    });
+  }
+
+  void _openFilteredDiscover(BuildContext context) {
+    final title = switch (_filter.type) {
+      MediaType.movie => 'Movies',
+      MediaType.tv => 'TV Shows',
+      MediaType.all => 'Discover',
+    };
+    openDiscover(context, title: title, query: _filter);
+  }
 
   Future<List<Media>> _load() => _tmdb
       ? HomeFeed.instance.trendingToday()
@@ -629,6 +658,7 @@ class _IdleState extends State<_Idle> {
   @override
   void dispose() {
     Addons.list.removeListener(_onAddons);
+    _filtered?.dispose();
     super.dispose();
   }
 
@@ -697,17 +727,33 @@ class _IdleState extends State<_Idle> {
         },
       ),
       if (_tmdb) ...[
-        Shelf<Media>(
-          title: 'Trending today',
-          load: () => _trending,
-          itemWidth: landW,
-          itemHeight: landW * 9 / 16 + (tvLook ? TvCard.textHeight(context, subtitle: true) : 0),
-          itemBuilder: (_, m, _) => LandscapeCard(media: m),
-        ),
         const GenreGrid(),
+        Padding(
+          padding: EdgeInsets.fromLTRB(inset, 0, right, phone ? 22 : 28),
+          child: SearchFilterBar(
+            query: _filter,
+            onChanged: (q) => _setFilter(q, debounce: true),
+            onOpenDiscover: () => _openFilteredDiscover(context),
+          ),
+        ),
+        if (_hasFilter && _filtered != null)
+          _FilteredResultsGrid(
+            controller: _filtered!,
+            query: _filter,
+            onOpenAll: () => _openFilteredDiscover(context),
+          )
+        else
+          Shelf<Media>(
+            title: 'Trending today',
+            load: () => _trending,
+            itemWidth: landW,
+            itemHeight: landW * 9 / 16 + (tvLook ? TvCard.textHeight(context, subtitle: true) : 0),
+            itemBuilder: (_, m, _) => LandscapeCard(media: m),
+          ),
       ] else if (_from == null)
         const NoMetadata(compact: true)
       else ...[
+        const AddonGenreGrid(),
         Shelf<Media>(
           key: ValueKey(_from!.key),
           title: _from!.title,
@@ -716,9 +762,365 @@ class _IdleState extends State<_Idle> {
           itemHeight: landW * 9 / 16 + (tvLook ? TvCard.textHeight(context, subtitle: true) : 0),
           itemBuilder: (_, m, _) => LandscapeCard(media: m),
         ),
-        const AddonGenreGrid(),
       ],
     ]);
+  }
+}
+
+const _searchOrColor = Color(0xFFF5C451);
+const _searchAndColor = Color(0xFF4ADE80);
+const _searchNotColor = Color(0xFFF87171);
+
+/// Inline filter bar placed between the genre cards and the movies/shows below on Search.
+class SearchFilterBar extends StatelessWidget {
+  const SearchFilterBar({
+    super.key,
+    required this.query,
+    required this.onChanged,
+    required this.onOpenDiscover,
+  });
+
+  final DiscoverQuery query;
+  final ValueChanged<DiscoverQuery> onChanged;
+  final VoidCallback onOpenDiscover;
+
+  static const _sorts = [
+    (SortBy.popular, 'Popular'),
+    (SortBy.topRated, 'Top rated'),
+    (SortBy.newest, 'Newest'),
+  ];
+
+  Widget _pill({required String label, required bool active, required VoidCallback onTap}) => Pressable(
+        onTap: onTap,
+        builder: (context, hovered, pressed) => AnimatedScale(
+          scale: pressed ? .95 : 1,
+          duration: const Duration(milliseconds: 110),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              color: active ? Colors.white : VyseColors.ink.withValues(alpha: hovered ? .12 : .05),
+              border: Border.all(color: active ? Colors.white : VyseColors.ink.withValues(alpha: .07)),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: active ? Colors.black : (hovered ? VyseColors.text : VyseColors.textDim),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  Widget _genreChip(DiscoverGenre g) {
+    final mode = query.genreMode(g.name);
+    final active = mode != GenreFilterMode.off;
+    final (Color tone, IconData? icon, String tip) = switch (mode) {
+      GenreFilterMode.off => (VyseColors.accent, null, '${g.name} (tap for OR)'),
+      GenreFilterMode.or => (_searchOrColor, Icons.check_rounded, '${g.name}: OR (tap for AND)'),
+      GenreFilterMode.and => (_searchAndColor, Icons.add_rounded, '${g.name}: AND (tap for NOT)'),
+      GenreFilterMode.not => (_searchNotColor, Icons.remove_rounded, '${g.name}: NOT (tap to clear)'),
+    };
+    return Pressable(
+      tooltip: tip,
+      onTap: () => onChanged(query.cycleGenre(g.name)),
+      builder: (context, hovered, pressed) => AnimatedScale(
+        scale: pressed ? .93 : 1,
+        duration: const Duration(milliseconds: 110),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 170),
+          curve: Curves.easeOutCubic,
+          padding: EdgeInsets.fromLTRB(active ? 8 : 10, 5, 10, 5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            color: active
+                ? tone.withValues(alpha: hovered ? .24 : .16)
+                : VyseColors.ink.withValues(alpha: hovered ? .12 : .05),
+            border: Border.all(
+              color: active ? tone.withValues(alpha: .55) : VyseColors.ink.withValues(alpha: .07),
+            ),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (icon != null) ...[
+              Icon(icon, size: 13, color: tone),
+              const SizedBox(width: 4),
+            ],
+            Text(
+              g.name,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: active ? tone : (hovered ? VyseColors.text : VyseColors.textDim),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _legendItem(IconData icon, String label, Color color) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: color),
+          const SizedBox(width: 2),
+          Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color)),
+        ],
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final phone = Layout.isPhone(context);
+    final hasAny = query != const DiscoverQuery();
+    return Container(
+      padding: EdgeInsets.all(phone ? 14 : 18),
+      decoration: BoxDecoration(
+        color: VyseColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: VyseColors.stroke),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.tune_rounded, size: 16, color: VyseColors.accent),
+                  const SizedBox(width: 7),
+                  const Text('Filter', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                ],
+              ),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final (t, label) in const [
+                    (MediaType.all, 'All'),
+                    (MediaType.movie, 'Movies'),
+                    (MediaType.tv, 'TV Shows'),
+                  ])
+                    _pill(
+                      label: label,
+                      active: query.type == t,
+                      onTap: () => onChanged(query.copyWith(type: t).pruneUnavailableGenres()),
+                    ),
+                ],
+              ),
+              Container(width: 1, height: 18, color: VyseColors.stroke),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final (s, label) in _sorts)
+                    _pill(
+                      label: label,
+                      active: query.sort == s,
+                      onTap: () => onChanged(query.copyWith(sort: s)),
+                    ),
+                ],
+              ),
+              if (hasAny)
+                Pressable(
+                  onTap: () => onChanged(const DiscoverQuery()),
+                  builder: (context, hovered, _) => Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                    child: Text(
+                      'Clear',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: hovered ? VyseColors.text : VyseColors.accent,
+                      ),
+                    ),
+                  ),
+                ),
+              Pressable(
+                onTap: onOpenDiscover,
+                builder: (context, hovered, _) => AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(8),
+                    color: VyseColors.accent.withValues(alpha: hovered ? .22 : .12),
+                    border: Border.all(color: VyseColors.accent.withValues(alpha: .35)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('Full filters', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: VyseColors.accent)),
+                      const SizedBox(width: 3),
+                      Icon(Icons.arrow_forward_rounded, size: 13, color: VyseColors.accent),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text('Tap genres to cycle:', style: TextStyle(fontSize: 11, color: VyseColors.textFaint)),
+              _legendItem(Icons.check_rounded, 'OR', _searchOrColor),
+              _legendItem(Icons.add_rounded, 'AND', _searchAndColor),
+              _legendItem(Icons.remove_rounded, 'NOT', _searchNotColor),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final g in discoverGenres)
+                if (query.genreAvailable(g)) _genreChip(g),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FilteredResultsGrid extends StatelessWidget {
+  const _FilteredResultsGrid({
+    required this.controller,
+    required this.query,
+    required this.onOpenAll,
+  });
+
+  final DiscoverController controller;
+  final DiscoverQuery query;
+  final VoidCallback onOpenAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final inset = Layout.inset(context);
+    final phone = Layout.isPhone(context);
+    final right = phone ? 16.0 : 40.0;
+    final heading = switch (query.type) {
+      MediaType.movie => 'Filtered movies',
+      MediaType.tv => 'Filtered TV shows',
+      MediaType.all => 'Filtered movies & shows',
+    };
+
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final items = controller.items;
+        return Padding(
+          padding: EdgeInsets.fromLTRB(inset, 0, right, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(heading, style: TextStyle(fontSize: phone ? 17 : 20, fontWeight: FontWeight.w800, letterSpacing: -.3)),
+                  if (controller.loading) ...[
+                    const SizedBox(width: 10),
+                    SizedBox.square(
+                      dimension: 15,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: VyseColors.accent),
+                    ),
+                  ],
+                  const Spacer(),
+                  Pressable(
+                    onTap: onOpenAll,
+                    builder: (context, hovered, _) => Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'See all',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: hovered ? VyseColors.text : VyseColors.accent,
+                          ),
+                        ),
+                        const SizedBox(width: 3),
+                        Icon(Icons.chevron_right_rounded, size: 17, color: hovered ? VyseColors.text : VyseColors.accent),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              if (controller.error != null && items.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 28),
+                  child: Row(
+                    children: [
+                      Text("Couldn't load filtered results.", style: TextStyle(color: VyseColors.textDim)),
+                      const SizedBox(width: 12),
+                      PillButton(label: 'Retry', icon: Icons.refresh_rounded, onTap: controller.retry),
+                    ],
+                  ),
+                )
+              else if (controller.initialLoading)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 42),
+                  child: Center(child: CircularProgressIndicator(strokeWidth: 2.2)),
+                )
+              else if (items.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 32),
+                  child: Text(
+                    'No movies or shows match these filters. Try relaxing an AND or NOT genre.',
+                    style: TextStyle(fontSize: 13.5, color: VyseColors.textDim),
+                  ),
+                )
+              else ...[
+                LayoutBuilder(
+                  builder: (context, c) {
+                    final gap = phone ? 10.0 : 14.0;
+                    final minW = phone ? 112.0 : 152.0;
+                    final cols = ((c.maxWidth + gap) / (minW + gap)).floor().clamp(2, 7);
+                    final cardW = (c.maxWidth - gap * (cols - 1)) / cols;
+                    final cardH = cardW * 1.5 + CardName.height;
+                    final visible = items.take(24).toList();
+                    return GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: cols,
+                        crossAxisSpacing: gap,
+                        mainAxisSpacing: gap + 4,
+                        mainAxisExtent: cardH,
+                      ),
+                      itemCount: visible.length,
+                      itemBuilder: (_, i) => PosterCard(
+                        media: visible[i],
+                        heroTag: 'search-filter/${visible[i].key}',
+                        named: true,
+                      ),
+                    );
+                  },
+                ),
+                if (controller.hasMore || items.length > 24) ...[
+                  const SizedBox(height: 18),
+                  Center(
+                    child: PillButton(
+                      label: 'See all in Discover',
+                      icon: Icons.explore_rounded,
+                      onTap: onOpenAll,
+                    ),
+                  ),
+                ],
+              ],
+            ],
+          ),
+        );
+      },
+    );
   }
 }
 

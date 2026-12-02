@@ -112,6 +112,9 @@ class MpvPlayerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, MpvPluginS
     case "setVideoZoom":
       handleSetVideoZoom(call: call, result: result)
 
+    case "setVideoBrightness":
+      handleSetVideoBrightness(call: call, result: result)
+
     case "setLogLevel":
       handleSetLogLevel(call: call, result: result)
 
@@ -135,6 +138,23 @@ class MpvPlayerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, MpvPluginS
     default:
       result(FlutterMethodNotImplemented)
     }
+  }
+
+  private func handleSetVideoBrightness(call: FlutterMethodCall, result: @escaping FlutterResult) {
+    let rawPercent = (call.arguments as? [String: Any])?["percent"]
+    let percent: Double?
+    switch rawPercent {
+    case let value as Double: percent = value
+    case let value as NSNumber: percent = value.doubleValue
+    case let value as String: percent = Double(value)
+    default: percent = nil
+    }
+    guard let percent else {
+      result(FlutterError(code: "INVALID_ARGS", message: "setVideoBrightness requires percent", details: nil))
+      return
+    }
+    playerCore?.setVideoBrightness(percent)
+    result(nil)
   }
 
   private func ensurePipController() -> MpvPipController {

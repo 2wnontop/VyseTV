@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
 import '../../core/lean.dart';
-import '../../data/anime/anime_sources.dart' show animeServers;
+import '../../data/anime/anime_sources.dart' show AnimeServer, animeServers;
 import '../../data/app_settings.dart';
 import '../../data/subtitles/subtitle_style.dart';
 import '../../data/subtitles/subtitles.dart' as sub;
@@ -39,6 +39,7 @@ enum MenuTab {
   subtitles('Subtitles'),
   speed('Speed'),
   more('More'),
+  defaults('Defaults'),
 
   /// Stream info and the report card (player_info.dart). On a TV a screen of its own, like the
   /// others; in the card it has no tab: More opens it, and More stays lit while it shows.
@@ -129,6 +130,7 @@ class PlayerPanel extends StatefulWidget {
     required this.body,
     this.bodyOf,
     this.value,
+    this.hideTabs = const {},
   });
   final bool open;
   final MenuTab tab;
@@ -145,6 +147,8 @@ class PlayerPanel extends StatefulWidget {
 
   /// What each menu has in use, beside its name ("English", "2160p").
   final String Function(MenuTab tab)? value;
+
+  final Set<MenuTab> hideTabs;
 
   @override
   State<PlayerPanel> createState() => _PlayerPanelState();
@@ -210,7 +214,7 @@ class _PlayerPanelState extends State<PlayerPanel> with SingleTickerProviderStat
                     fontSize: tight ? 12 : 13,
                     options: [
                       for (final t in MenuTab.values)
-                        if (t != MenuTab.info) (t, t.label),
+                        if (t != MenuTab.info && !widget.hideTabs.contains(t)) (t, t.label),
                     ],
                     onChanged: widget.onTab,
                     start: true,
@@ -1689,11 +1693,7 @@ class _SubtitlesPaneState extends State<SubtitlesPane> {
   }
 
   /// The release name when there is one, otherwise "English 3".
-  static String _name(sub.SubtitleTrack t, List<sub.SubtitleTrack> list) {
-    final r = t.release.replaceAll(RegExp(r'\.(srt|vtt|ass|ssa|sub)$', caseSensitive: false), '').trim();
-    if (r.isNotEmpty && r.toLowerCase() != t.language.toLowerCase()) return r;
-    return '${t.language} ${list.indexOf(t) + 1}';
-  }
+  static String _name(sub.SubtitleTrack t, List<sub.SubtitleTrack> list) => subtitleTrackName(t, list);
 }
 
 /// How captions look, on the title's artwork: the same settings, with the same steps and
@@ -2035,6 +2035,1102 @@ class _StepButton extends StatelessWidget {
       height: 34,
       decoration: BoxDecoration(shape: BoxShape.circle, color: pressed ? const Color(0x30FFFFFF) : (hovered ? const Color(0x22FFFFFF) : const Color(0x12FFFFFF))),
       child: Icon(icon, size: 18, color: hovered ? Colors.white : MenuInk.body),
+    ),
+  );
+}
+
+// ───────────────────────── Defaults (anime) ─────────────────────────
+
+String subtitleReleaseOf(String release, String language) {
+  final r = release.trim().replaceAll(RegExp(r'\.(srt|vtt|ass|ssa|sub)$', caseSensitive: false), '').trim();
+  return r.toLowerCase() == language.toLowerCase() ? '' : r;
+}
+
+String subtitleTrackRelease(sub.SubtitleTrack t) => subtitleReleaseOf(t.release, t.language);
+
+/// The release name when there is one, otherwise "English 3".
+String subtitleTrackName(sub.SubtitleTrack t, List<sub.SubtitleTrack> list) {
+  final r = subtitleTrackRelease(t);
+  return r.isNotEmpty ? r : '${t.language} ${list.indexOf(t) + 1}';
+}
+
+int subtitleTrackDupIndex(List<sub.SubtitleTrack> list, int index) {
+  final t = list[index];
+  final rel = subtitleTrackRelease(t).toLowerCase();
+  var count = 0;
+  for (var i = 0; i < index; i++) {
+    final other = list[i];
+    if (other.provider == t.provider && subtitleTrackRelease(other).toLowerCase() == rel) count++;
+  }
+  return count;
+}
+
+/// Persistent key for a subtitle track: `provider|release` (with `|#N` on duplicate releases).
+String subtitleTrackPrefKey(List<sub.SubtitleTrack> list, int index) {
+  final t = list[index];
+  final rel = subtitleTrackRelease(t);
+  final dup = subtitleTrackDupIndex(list, index);
+  return dup == 0 ? '${t.provider}|$rel' : '${t.provider}|$rel|#$dup';
+}
+
+({String provider, String? release, int dupIndex}) parseSubtitlePref(String pref) {
+  final sep = pref.indexOf('|');
+  if (sep < 0) return (provider: pref, release: null, dupIndex: 0);
+  final provider = pref.substring(0, sep);
+  var rest = pref.substring(sep + 1);
+  var dupIndex = 0;
+  final m = RegExp(r'\|\#(\d+)$').firstMatch(rest);
+  if (m != null) {
+    dupIndex = int.parse(m.group(1)!);
+    rest = rest.substring(0, m.start);
+  }
+  return (provider: provider, release: rest, dupIndex: dupIndex);
+}
+
+String subtitlePrefLabel(String pref) {
+  if (pref.isEmpty) return '';
+  final p = parseSubtitlePref(pref);
+  if (p.release == null || p.release!.isEmpty) return p.provider;
+  return '${p.release} (${p.provider})';
+}
+
+/// Match rank for [pref] (lower is better; 99 means no match).
+int subtitlePreferenceRank(sub.SubtitleTrack t, String pref, {int dupIndex = 0}) {
+  if (pref.isEmpty) return 99;
+  final p = parseSubtitlePref(pref);
+  final sibling = p.provider.endsWith(' Dub') ? p.provider.substring(0, p.provider.length - 4) : '${p.provider} Dub';
+  final exactProv = t.provider == p.provider;
+  if (!exactProv && t.provider != sibling) return 99;
+
+  if (p.release == null) {
+    if (exactProv) return t.translated ? 1 : 0;
+    return t.translated ? 3 : 2;
+  }
+
+  final wantRel = p.release!.toLowerCase();
+  final trRel = subtitleTrackRelease(t).toLowerCase();
+  final exactRel = trRel == wantRel;
+  final wantPrefix = wantRel.contains(' · ') ? wantRel.split(' · ').first : null;
+  final trPrefix = trRel.contains(' · ') ? trRel.split(' · ').first : null;
+  final prefixRel = !exactRel && wantPrefix != null && trPrefix == wantPrefix;
+
+  if (exactProv) {
+    if (exactRel) {
+      if (!t.translated && dupIndex == p.dupIndex) return 0;
+      if (!t.translated) return 1;
+      return dupIndex == p.dupIndex ? 2 : 3;
+    }
+    if (prefixRel && !t.translated) return 4;
+    return t.translated ? 9 : 8;
+  }
+
+  if (exactRel) {
+    if (!t.translated && dupIndex == p.dupIndex) return 5;
+    if (!t.translated) return 6;
+  }
+  if (prefixRel && !t.translated) return 7;
+  return t.translated ? 11 : 10;
+}
+
+({sub.SubtitleTrack track, int rank})? bestSubtitleForPref(List<sub.SubtitleTrack> tracks, String pref) {
+  if (pref.isEmpty) return null;
+  sub.SubtitleTrack? best;
+  var bestRank = 99;
+  for (var i = 0; i < tracks.length; i++) {
+    final r = subtitlePreferenceRank(tracks[i], pref, dupIndex: subtitleTrackDupIndex(tracks, i));
+    if (r < bestRank) {
+      bestRank = r;
+      best = tracks[i];
+    }
+  }
+  return best == null ? null : (track: best, rank: bestRank);
+}
+
+/// Orders anime servers into a pinned preferred server, matching-audio primary servers,
+/// and original-audio fallbacks.
+({AnimeServer? pinned, List<AnimeServer> primary, List<AnimeServer> fallback}) animeServerOrder(
+  List<AnimeServer> all, {
+  required String preferredServer,
+  required String audioLang,
+}) {
+  final raw = audioLang.trim();
+  final want = raw.toLowerCase() == 'japanese' ? '' : raw;
+  final dub = want.isNotEmpty && all.any((s) => s.audio == want);
+  final pinned = preferredServer.isNotEmpty ? all.where((s) => s.name == preferredServer).firstOrNull : null;
+  final rest = [for (final s in all) if (s != pinned) s];
+  final primary = [for (final s in rest) if (dub ? s.audio == want : s.audio == null) s];
+  final fallback = dub ? [for (final s in rest) if (s.audio == null) s] : const <AnimeServer>[];
+  return (pinned: pinned, primary: primary, fallback: fallback);
+}
+
+List<String> audioLangCodes(String audioPref) {
+  final want = audioPref.trim().isEmpty ? 'Japanese' : audioPref.trim();
+  final lower = want.toLowerCase();
+  final code = sub.exactLanguage(want);
+  return {
+    ?code,
+    if (code == 'ja' || lower == 'japanese') ...const ['ja', 'jpn', 'jp', 'japanese'],
+    if (code == 'en' || lower == 'english') ...const ['en', 'eng', 'english'],
+    if (code == 'hi' || lower == 'hindi') ...const ['hi', 'hin', 'hindi'],
+    lower,
+  }.toList();
+}
+
+bool matchesAudioLanguage(String? trackLang, String? trackTitle, String audioPref) {
+  final wantName = audioPref.trim().isEmpty ? 'Japanese' : audioPref.trim();
+  final wantCode = sub.exactLanguage(wantName)?.split('-').first;
+  if (trackLang != null && trackLang.isNotEmpty && trackLang != 'und') {
+    final trackCode = sub.exactLanguage(trackLang)?.split('-').first;
+    if (wantCode != null && trackCode != null && trackCode == wantCode) return true;
+    if (sub.languageName(trackLang).toLowerCase() == wantName.toLowerCase()) return true;
+  }
+  if (trackTitle != null && trackTitle.isNotEmpty) {
+    final t = trackTitle.toLowerCase();
+    if (t.contains(wantName.toLowerCase())) return true;
+    if (wantCode == 'ja' && (t.contains('jpn') || t.contains('jap'))) return true;
+    if (wantCode == 'en' && RegExp(r'\b(eng|dub)\b').hasMatch(t)) return true;
+  }
+  return false;
+}
+
+/// The sub/dub counterpart for [serverName] in [targetAudio] ('' = Japanese), if one exists.
+String? siblingServerForAudio(List<AnimeServer> all, String serverName, String targetAudio) {
+  if (serverName.isEmpty) return null;
+  final current = all.where((s) => s.name == serverName).firstOrNull;
+  if (current == null) return null;
+  final want = targetAudio.isEmpty ? null : targetAudio;
+  if (current.audio == want) return current.name;
+  final base = serverName.endsWith(' Dub') ? serverName.substring(0, serverName.length - 4) : serverName;
+  final siblingName = want == null ? base : '$base Dub';
+  return all.where((s) => s.name == siblingName && s.audio == want).firstOrNull?.name;
+}
+
+enum _DefaultsSectionKey { server, audio, subtitles, sound }
+
+class DefaultsPane extends StatefulWidget {
+  const DefaultsPane({
+    super.key,
+    required this.servers,
+    required this.serverSetting,
+    required this.audioSetting,
+    required this.subtitleSetting,
+    this.isAnime = true,
+    this.currentServerId,
+    this.savedServerLabel,
+    this.serversLoading = false,
+    this.audioLanguages = const [],
+    this.audioTracks = const [],
+    this.soundControls = const [],
+    this.showAutoNext = false,
+    this.showAutoPip = false,
+    this.showContentWarning = false,
+    this.subtitleTracks = const [],
+    this.activeSubtitleId,
+    this.subtitlesLoading = false,
+    this.onServerChanged,
+    this.onAudioChanged,
+    this.onAudioTrackSelected,
+    this.onSubtitleChanged,
+    this.onSubtitlesOff,
+  });
+  final List<({String id, String name, String? audio, String? note})> servers;
+  final Setting<String> serverSetting;
+  final Setting<String> audioSetting;
+  final Setting<String> subtitleSetting;
+  final bool isAnime;
+  final String? currentServerId;
+  final String? savedServerLabel;
+  final bool serversLoading;
+  final List<String> audioLanguages;
+  final List<({String id, String title, String detail, String? language, bool current})> audioTracks;
+  final List<Widget> soundControls;
+  final bool showAutoNext;
+  final bool showAutoPip;
+  final bool showContentWarning;
+  final List<sub.SubtitleTrack> subtitleTracks;
+  final String? activeSubtitleId;
+  final bool subtitlesLoading;
+  final ValueChanged<String>? onServerChanged;
+  final ValueChanged<String>? onAudioChanged;
+  final ValueChanged<String>? onAudioTrackSelected;
+  final ValueChanged<sub.SubtitleTrack?>? onSubtitleChanged;
+  final VoidCallback? onSubtitlesOff;
+
+  @override
+  State<DefaultsPane> createState() => _DefaultsPaneState();
+}
+
+class _DefaultsPaneState extends State<DefaultsPane> {
+  _DefaultsSectionKey? _open;
+
+  void _toggle(_DefaultsSectionKey key) => setState(() => _open = _open == key ? null : key);
+
+  Widget _savedSubtitleRow(String subPref) {
+    final parsed = parseSubtitlePref(subPref);
+    final hasTrack = parsed.release != null;
+    final title = !hasTrack
+        ? parsed.provider
+        : (parsed.release!.isNotEmpty ? parsed.release! : AppSettings.subtitleLanguage.value);
+    return MenuRow(
+      title: title,
+      titleLines: 2,
+      detail: hasTrack
+          ? (widget.subtitlesLoading ? 'Saved default · loading…' : 'Saved default · not in this episode')
+          : 'Saved provider default',
+      tags: [if (hasTrack && parsed.provider.isNotEmpty) MenuTag('From ${parsed.provider}')],
+      selected: true,
+      onTap: () {},
+    );
+  }
+
+  Widget _subtitleTrackRow(sub.SubtitleTrack t, List<sub.SubtitleTrack> list, String prefKey, bool selected) => MenuRow(
+    title: subtitleTrackName(t, list),
+    titleLines: 2,
+    selected: selected,
+    tags: [
+      if (t.id == widget.activeSubtitleId) const MenuTag('Active', strong: true),
+      if (t.provider == 'Built in') const MenuTag('Built in', strong: true),
+      if (t.provider.isNotEmpty && t.provider != 'Built in') MenuTag('From ${t.provider}'),
+      if (t.translated) const MenuTag('Auto-translated'),
+      if (t.hearingImpaired) const MenuTag('SDH'),
+      if (_SubtitlesPaneState._extra(t))
+        const MenuTag('Maybe not this film')
+      else if (_SubtitlesPaneState._cam(t))
+        const MenuTag('Cam copy timing'),
+      MenuTag(t.format.toUpperCase()),
+    ],
+    onTap: () {
+      widget.subtitleSetting.set(prefKey);
+      AppSettings.autoSubtitles.set(true);
+      widget.onSubtitleChanged?.call(t);
+    },
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        widget.serverSetting,
+        widget.audioSetting,
+        widget.subtitleSetting,
+        AppSettings.autoSubtitles,
+        AppSettings.subtitleLanguage,
+        AppSettings.audioDelayMs,
+        AppSettings.audioChannels,
+        AppSettings.volumeLevelling,
+        AppSettings.audioPassthrough,
+        AppSettings.autoNext,
+        AppSettings.autoNextSeconds,
+        AppSettings.autoPip,
+        AppSettings.contentWarning,
+      ]),
+      builder: (context, _) {
+        final preferred = widget.serverSetting.value;
+        final audioLang = widget.audioSetting.value;
+        final subPref = widget.subtitleSetting.value;
+        final autoSubs = AppSettings.autoSubtitles.value;
+
+        final extraLanguages = <String>{
+          for (final s in widget.servers) if (s.audio != null) s.audio!,
+          ...widget.audioLanguages,
+        };
+        final orderedTracks = [
+          ...widget.subtitleTracks.where((t) => !_SubtitlesPaneState._cam(t) && !_SubtitlesPaneState._extra(t)),
+          ...widget.subtitleTracks.where((t) => _SubtitlesPaneState._cam(t) && !_SubtitlesPaneState._extra(t)),
+          ...widget.subtitleTracks.where(_SubtitlesPaneState._extra),
+        ];
+        final prefKeys = [
+          for (var idx = 0; idx < orderedTracks.length; idx++) subtitleTrackPrefKey(orderedTracks, idx),
+        ];
+        final hasExactMatch = autoSubs && subPref.isNotEmpty && prefKeys.any((k) => k.toLowerCase() == subPref.toLowerCase());
+
+        final defaultAudioLabel = widget.isAnime ? 'Japanese' : 'Original';
+        final defaultAudioDetail = widget.isAnime ? 'Original audio (sub)' : 'Stream default audio';
+        final isDefaultAudio = audioLang.isEmpty || (widget.isAnime && audioLang.toLowerCase() == 'japanese');
+
+        final serverSummary = preferred.isEmpty
+            ? 'Auto'
+            : (widget.servers.where((s) => s.id == preferred).firstOrNull?.name ?? widget.savedServerLabel ?? preferred);
+        final audioSummary = isDefaultAudio ? defaultAudioLabel : audioLang;
+        final subtitleSummary = !autoSubs ? 'Off' : (subPref.isEmpty ? 'Auto' : subtitlePrefLabel(subPref));
+        final delayMs = AppSettings.audioDelayMs.value;
+        final soundSummary = [
+          if (delayMs != 0) '${delayMs > 0 ? '+' : ''}${delayMs}ms',
+          switch (AppSettings.audioChannels.value) { 'stereo' => 'Stereo', 'surround51' => '5.1', _ => 'Original' },
+          if (AppSettings.volumeLevelling.value) 'Levelling',
+          if (AppSettings.audioPassthrough.value) 'Passthrough',
+        ].join(' · ');
+
+        final autoNextOn = AppSettings.autoNext.value;
+        final autoNextSec = AppSettings.autoNextSeconds.value.clamp(3, 60);
+        final autoPip = AppSettings.autoPip.value;
+        final contentWarningOn = AppSettings.contentWarning.value;
+        final headerCount = (widget.soundControls.isNotEmpty ? 4 : 3) +
+            (widget.showAutoNext ? 1 : 0) +
+            (widget.showAutoPip ? 1 : 0) +
+            (widget.showContentWarning ? 1 : 0);
+
+        return LayoutBuilder(
+          builder: (context, box) {
+            final tv = TvMenuScope.isIn(context);
+            final tight = tightMenus(context);
+            final maxBodyHeight = box.hasBoundedHeight
+                ? (box.maxHeight - headerCount * (tight ? 56.0 : 62.0) - 24).clamp(100.0, 260.0)
+                : (tv ? 300.0 : 220.0);
+            final cards = <Widget>[
+              Rise(
+                index: 0,
+                child: _DefaultsDropdown(
+                    icon: Icons.dns_rounded,
+                    title: widget.isAnime ? 'Preferred Server' : 'Preferred Source',
+                    value: serverSummary,
+                    accentValue: preferred.isNotEmpty,
+                    expanded: _open == _DefaultsSectionKey.server,
+                    maxBodyHeight: maxBodyHeight,
+                    onToggle: () => _toggle(_DefaultsSectionKey.server),
+                    children: [
+                      MenuRow(
+                        title: 'Auto',
+                        detail: 'Use the default order',
+                        selected: preferred.isEmpty,
+                        onTap: () {
+                          widget.serverSetting.set('');
+                          widget.onServerChanged?.call('');
+                        },
+                      ),
+                      if (preferred.isNotEmpty && !widget.servers.any((s) => s.id == preferred))
+                        MenuRow(
+                          title: widget.savedServerLabel ?? preferred,
+                          detail: widget.serversLoading ? 'Saved default · checking…' : 'Saved default · not available on this episode',
+                          selected: true,
+                          onTap: () {},
+                        ),
+                      for (final s in widget.servers)
+                        MenuRow(
+                          title: s.name,
+                          detail: s.note ?? '',
+                          selected: preferred == s.id,
+                          live: preferred == s.id && s.id == widget.currentServerId,
+                          tags: [if (s.id == widget.currentServerId) const MenuTag('Playing', strong: true)],
+                          onTap: () {
+                            widget.serverSetting.set(s.id);
+                            widget.onServerChanged?.call(s.id);
+                          },
+                        ),
+                      if (widget.serversLoading)
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(14, 6, 14, 8),
+                          child: Text(
+                            'Checking available servers…',
+                            style: TextStyle(fontSize: 12, color: MenuInk.dim),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Rise(
+                  index: 1,
+                  child: _DefaultsDropdown(
+                    icon: Icons.record_voice_over_rounded,
+                    title: 'Audio',
+                    value: audioSummary,
+                    accentValue: widget.isAnime || !isDefaultAudio,
+                    expanded: _open == _DefaultsSectionKey.audio,
+                    maxBodyHeight: maxBodyHeight,
+                    onToggle: () => _toggle(_DefaultsSectionKey.audio),
+                    children: [
+                      const MenuCaption('DEFAULT LANGUAGE'),
+                      MenuRow(
+                        title: defaultAudioLabel,
+                        detail: defaultAudioDetail,
+                        selected: isDefaultAudio,
+                        onTap: () {
+                          widget.audioSetting.set('');
+                          widget.onAudioChanged?.call(defaultAudioLabel);
+                        },
+                      ),
+                      if (!isDefaultAudio && !extraLanguages.any((l) => l.toLowerCase() == audioLang.toLowerCase()))
+                        MenuRow(
+                          title: audioLang,
+                          detail: widget.serversLoading ? 'Saved default · checking…' : 'Saved default · not available on this episode',
+                          selected: true,
+                          onTap: () {},
+                        ),
+                      for (final lang in extraLanguages)
+                        if (lang.toLowerCase() != defaultAudioLabel.toLowerCase())
+                          MenuRow(
+                            title: lang,
+                            detail: widget.isAnime ? '$lang dub' : 'Prefer $lang audio',
+                            selected: audioLang.toLowerCase() == lang.toLowerCase(),
+                            onTap: () {
+                              widget.audioSetting.set(lang);
+                              widget.onAudioChanged?.call(lang);
+                            },
+                          ),
+                      if (widget.audioTracks.isNotEmpty) ...[
+                        const MenuCaption('CURRENT STREAM TRACKS'),
+                        for (final t in widget.audioTracks)
+                          MenuRow(
+                            title: t.title,
+                            detail: t.detail,
+                            selected: t.current,
+                            live: true,
+                            onTap: () => widget.onAudioTrackSelected?.call(t.id),
+                          ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Rise(
+                  index: 2,
+                  child: _DefaultsDropdown(
+                    icon: Icons.subtitles_rounded,
+                    title: 'Subtitle Source',
+                    value: subtitleSummary,
+                    accentValue: !autoSubs || subPref.isNotEmpty,
+                    expanded: _open == _DefaultsSectionKey.subtitles,
+                    maxBodyHeight: maxBodyHeight,
+                    onToggle: () => _toggle(_DefaultsSectionKey.subtitles),
+                    children: [
+                      MenuRow(
+                        title: 'Auto',
+                        detail: 'Best available subtitles',
+                        selected: autoSubs && subPref.isEmpty,
+                        onTap: () {
+                          AppSettings.autoSubtitles.set(true);
+                          widget.subtitleSetting.set('');
+                          widget.onSubtitleChanged?.call(null);
+                        },
+                      ),
+                      MenuRow(
+                        title: 'Off',
+                        detail: 'Keep subtitles off by default',
+                        selected: !autoSubs,
+                        onTap: () {
+                          AppSettings.autoSubtitles.set(false);
+                          widget.subtitleSetting.set('');
+                          widget.onSubtitlesOff?.call();
+                        },
+                      ),
+                      if (autoSubs && subPref.isNotEmpty && !hasExactMatch) _savedSubtitleRow(subPref),
+                      if (orderedTracks.isEmpty && widget.subtitlesLoading)
+                        const Padding(
+                          padding: EdgeInsets.all(14),
+                          child: Center(child: SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))),
+                        )
+                      else if (orderedTracks.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+                          child: Text(
+                            'No ${AppSettings.subtitleLanguage.value} subtitles found for this one',
+                            style: const TextStyle(fontSize: 12.5, color: MenuInk.dim),
+                          ),
+                        )
+                      else
+                        for (var idx = 0; idx < orderedTracks.length; idx++)
+                          _subtitleTrackRow(
+                            orderedTracks[idx],
+                            orderedTracks,
+                            prefKeys[idx],
+                            autoSubs && subPref.toLowerCase() == prefKeys[idx].toLowerCase(),
+                          ),
+                    ],
+                  ),
+                ),
+                if (widget.soundControls.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Rise(
+                    index: 3,
+                    child: _DefaultsDropdown(
+                      icon: Icons.tune_rounded,
+                      title: 'Sound',
+                      value: soundSummary,
+                      accentValue: delayMs != 0 || AppSettings.audioChannels.value != 'original' || AppSettings.volumeLevelling.value || AppSettings.audioPassthrough.value,
+                      expanded: _open == _DefaultsSectionKey.sound,
+                      maxBodyHeight: maxBodyHeight,
+                      onToggle: () => _toggle(_DefaultsSectionKey.sound),
+                      children: widget.soundControls,
+                    ),
+                  ),
+                ],
+                if (widget.showAutoNext) ...[
+                  const SizedBox(height: 6),
+                  Rise(
+                    index: widget.soundControls.isNotEmpty ? 4 : 3,
+                    child: _DefaultsAutoNextCard(
+                      enabled: autoNextOn,
+                      seconds: autoNextSec,
+                      onToggle: AppSettings.autoNext.set,
+                      onStep: (delta) => AppSettings.autoNextSeconds.set((AppSettings.autoNextSeconds.value + delta).clamp(5, 60)),
+                    ),
+                  ),
+                ],
+                if (widget.showAutoPip) ...[
+                  const SizedBox(height: 6),
+                  Rise(
+                    index: (widget.soundControls.isNotEmpty ? 4 : 3) + (widget.showAutoNext ? 1 : 0),
+                    child: _DefaultsToggleCard(
+                      icon: Icons.picture_in_picture_alt_rounded,
+                      title: 'Auto PiP',
+                      detail: 'Keep watching in a small window when you leave',
+                      value: autoPip,
+                      onChanged: AppSettings.autoPip.set,
+                    ),
+                  ),
+                ],
+                if (widget.showContentWarning) ...[
+                  const SizedBox(height: 6),
+                  Rise(
+                    index: (widget.soundControls.isNotEmpty ? 4 : 3) +
+                        (widget.showAutoNext ? 1 : 0) +
+                        (widget.showAutoPip ? 1 : 0),
+                    child: _DefaultsToggleCard(
+                      icon: Icons.warning_amber_rounded,
+                      title: 'Content warning',
+                      detail: 'Show advisory when playback starts',
+                      value: contentWarningOn,
+                      onChanged: AppSettings.contentWarning.set,
+                    ),
+                  ),
+                ],
+            ];
+            if (tv) {
+              return TvRail(
+                title: widget.isAnime ? 'Anime Defaults' : 'Playback Defaults',
+                width: 470,
+                children: cards,
+              );
+            }
+            return MenuScroll(padding: const EdgeInsets.fromLTRB(10, 8, 10, 12), children: cards);
+          },
+        );
+      },
+    );
+  }
+}
+
+class _DefaultsDropdown extends StatefulWidget {
+  const _DefaultsDropdown({
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.expanded,
+    required this.maxBodyHeight,
+    required this.onToggle,
+    required this.children,
+    this.accentValue = false,
+  });
+  final IconData icon;
+  final String title;
+  final String value;
+  final bool expanded;
+  final double maxBodyHeight;
+  final bool accentValue;
+  final VoidCallback onToggle;
+  final List<Widget> children;
+
+  @override
+  State<_DefaultsDropdown> createState() => _DefaultsDropdownState();
+}
+
+class _DefaultsDropdownState extends State<_DefaultsDropdown> with SingleTickerProviderStateMixin {
+  late final _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 280),
+    reverseDuration: const Duration(milliseconds: 200),
+    value: widget.expanded ? 1 : 0,
+  );
+  late final _curve = CurvedAnimation(
+    parent: _ctrl,
+    curve: MenuInk.ease,
+    reverseCurve: Curves.easeInCubic,
+  );
+
+  @override
+  void didUpdateWidget(_DefaultsDropdown old) {
+    super.didUpdateWidget(old);
+    if (old.expanded != widget.expanded) {
+      if (widget.expanded) {
+        _ctrl.forward();
+      } else {
+        _ctrl.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tight = tightMenus(context);
+    final expanded = widget.expanded;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 260),
+      curve: MenuInk.ease,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        color: Colors.white.withValues(alpha: expanded ? .06 : .04),
+        border: Border.all(
+          color: expanded ? VyseColors.accent.withValues(alpha: .35) : MenuInk.hair,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Pressable(
+            onTap: widget.onToggle,
+            builder: (context, hovered, pressed) => AnimatedScale(
+              scale: pressed ? .99 : 1,
+              duration: const Duration(milliseconds: 110),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                curve: MenuInk.ease,
+                padding: EdgeInsets.symmetric(horizontal: 12, vertical: tight ? 10 : 12),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(13),
+                  color: hovered && !expanded ? MenuInk.hover : Colors.transparent,
+                ),
+                child: Row(
+                  children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      curve: MenuInk.ease,
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(9),
+                        color: expanded
+                            ? VyseColors.accent.withValues(alpha: .18)
+                            : Colors.white.withValues(alpha: hovered ? .12 : .07),
+                      ),
+                      child: Icon(
+                        widget.icon,
+                        size: 16.5,
+                        color: expanded ? VyseColors.accent : MenuInk.body,
+                      ),
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Text(
+                        widget.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: tight ? 13.5 : 14,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -.15,
+                          color: expanded || hovered ? Colors.white : MenuInk.title,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: tight ? 135 : 190),
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        switchInCurve: MenuInk.ease,
+                        switchOutCurve: Curves.easeOut,
+                        transitionBuilder: (child, anim) => FadeTransition(
+                          opacity: anim,
+                          child: SlideTransition(
+                            position: Tween(begin: const Offset(0, .18), end: Offset.zero).animate(anim),
+                            child: child,
+                          ),
+                        ),
+                        child: Container(
+                          key: ValueKey('${widget.value}|${widget.accentValue}'),
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(7),
+                            color: widget.accentValue
+                                ? VyseColors.accent.withValues(alpha: .15)
+                                : const Color(0x14FFFFFF),
+                          ),
+                          child: Text(
+                            widget.value,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: tight ? 11.5 : 12,
+                              fontWeight: FontWeight.w700,
+                              color: widget.accentValue ? VyseColors.accent : MenuInk.dim,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    AnimatedRotation(
+                      turns: expanded ? .5 : 0,
+                      duration: const Duration(milliseconds: 240),
+                      curve: MenuInk.ease,
+                      child: Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 20,
+                        color: expanded ? VyseColors.accent : MenuInk.dim,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          AnimatedBuilder(
+            animation: _curve,
+            builder: (context, child) {
+              if (_ctrl.isDismissed) return const SizedBox.shrink();
+              final v = _curve.value.clamp(0.0, 1.0);
+              return ExcludeFocus(
+                excluding: !expanded,
+                child: IgnorePointer(
+                  ignoring: !expanded,
+                  child: ClipRect(
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      heightFactor: v,
+                      child: Opacity(
+                        opacity: const Interval(.15, 1).transform(v),
+                        child: child,
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(height: 1, margin: const EdgeInsets.symmetric(horizontal: 10), color: MenuInk.hair),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: widget.maxBodyHeight),
+                  child: MenuScroll(
+                    padding: const EdgeInsets.fromLTRB(4, 6, 4, 14),
+                    children: widget.children,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DefaultsAutoNextCard extends StatelessWidget {
+  const _DefaultsAutoNextCard({
+    required this.enabled,
+    required this.seconds,
+    required this.onToggle,
+    required this.onStep,
+  });
+  final bool enabled;
+  final int seconds;
+  final ValueChanged<bool> onToggle;
+  final ValueChanged<int> onStep;
+
+  Widget _stepBtn(IconData icon, String tip, VoidCallback? onTap) => Pressable(
+    tooltip: tip,
+    onTap: onTap,
+    builder: (context, hovered, pressed) => AnimatedScale(
+      scale: pressed ? .92 : 1,
+      duration: const Duration(milliseconds: 100),
+      child: Container(
+        width: 28,
+        height: 28,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          color: onTap == null
+              ? Colors.white.withValues(alpha: .03)
+              : Colors.white.withValues(alpha: hovered ? .16 : .09),
+        ),
+        child: Icon(
+          icon,
+          size: 16,
+          color: onTap == null ? MenuInk.faint : (hovered ? Colors.white : MenuInk.body),
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final tight = tightMenus(context);
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 12, vertical: tight ? 10 : 12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        color: Colors.white.withValues(alpha: .04),
+        border: Border.all(color: MenuInk.hair),
+      ),
+      child: Row(
+        children: [
+          Pressable(
+            tooltip: enabled ? 'Turn off Auto next' : 'Turn on Auto next',
+            onTap: () => onToggle(!enabled),
+            builder: (context, hovered, _) => Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(9),
+                color: enabled
+                    ? VyseColors.accent.withValues(alpha: .18)
+                    : Colors.white.withValues(alpha: hovered ? .12 : .07),
+              ),
+              child: Icon(
+                Icons.skip_next_rounded,
+                size: 17,
+                color: enabled ? VyseColors.accent : MenuInk.body,
+              ),
+            ),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Pressable(
+              onTap: () => onToggle(!enabled),
+              builder: (context, hovered, _) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Auto next',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: tight ? 13.5 : 14,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -.15,
+                      color: hovered ? Colors.white : MenuInk.title,
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    enabled ? 'Countdown before playing next episode' : 'Off',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11.5, color: MenuInk.dim),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (!enabled)
+            Pressable(
+              onTap: () => onToggle(true),
+              builder: (context, hovered, _) => Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(7),
+                  color: Colors.white.withValues(alpha: hovered ? .14 : .08),
+                ),
+                child: Text(
+                  'Off',
+                  style: TextStyle(fontSize: tight ? 11.5 : 12, fontWeight: FontWeight.w700, color: MenuInk.dim),
+                ),
+              ),
+            )
+          else
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _stepBtn(Icons.remove_rounded, 'Decrease countdown', seconds > 5 ? () => onStep(-5) : null),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 7),
+                  child: Text(
+                    '${seconds}s',
+                    style: TextStyle(
+                      fontSize: tight ? 12 : 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: VyseColors.accent,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+                _stepBtn(Icons.add_rounded, 'Increase countdown', seconds < 60 ? () => onStep(5) : null),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DefaultsToggleCard extends StatelessWidget {
+  const _DefaultsToggleCard({
+    required this.icon,
+    required this.title,
+    required this.detail,
+    required this.value,
+    required this.onChanged,
+  });
+  final IconData icon;
+  final String title;
+  final String detail;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final tight = tightMenus(context);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      curve: MenuInk.ease,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        color: Colors.white.withValues(alpha: .04),
+        border: Border.all(color: MenuInk.hair),
+      ),
+      child: Pressable(
+        onTap: () => onChanged(!value),
+        builder: (context, hovered, pressed) => AnimatedScale(
+          scale: pressed ? .99 : 1,
+          duration: const Duration(milliseconds: 110),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            curve: MenuInk.ease,
+            padding: EdgeInsets.symmetric(horizontal: 12, vertical: tight ? 10 : 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(13),
+              color: hovered ? MenuInk.hover : Colors.transparent,
+            ),
+            child: Row(
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: MenuInk.ease,
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(9),
+                    color: value
+                        ? VyseColors.accent.withValues(alpha: .18)
+                        : Colors.white.withValues(alpha: hovered ? .12 : .07),
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 16.5,
+                    color: value ? VyseColors.accent : MenuInk.body,
+                  ),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: tight ? 13.5 : 14,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -.15,
+                          color: hovered ? Colors.white : MenuInk.title,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        detail,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11.5, color: MenuInk.dim),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(7),
+                    color: value
+                        ? VyseColors.accent.withValues(alpha: .15)
+                        : const Color(0x14FFFFFF),
+                  ),
+                  child: Text(
+                    value ? 'On' : 'Off',
+                    style: TextStyle(
+                      fontSize: tight ? 11.5 : 12,
+                      fontWeight: FontWeight.w700,
+                      color: value ? VyseColors.accent : MenuInk.dim,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class PipActiveOverlay extends StatelessWidget {
+  const PipActiveOverlay({super.key, required this.onExit});
+  final VoidCallback onExit;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: const Color(0xFF0A0B10),
+    child: Center(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          color: Colors.white.withValues(alpha: .06),
+          border: Border.all(color: Colors.white.withValues(alpha: .12)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.picture_in_picture_alt_rounded, size: 32, color: Colors.white70),
+            const SizedBox(height: 10),
+            const Text(
+              'Playing in Picture-in-Picture',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.white),
+            ),
+            const SizedBox(height: 14),
+            Pressable(
+              tooltip: 'Return to player (I)',
+              onTap: onExit,
+              builder: (context, hovered, pressed) => AnimatedScale(
+                scale: pressed ? .96 : 1,
+                duration: const Duration(milliseconds: 110),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    color: hovered ? VyseColors.accent : VyseColors.accent.withValues(alpha: .88),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.picture_in_picture_alt_rounded, size: 16, color: Colors.black),
+                      SizedBox(width: 7),
+                      Text(
+                        'Return to player',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.black),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     ),
   );
 }

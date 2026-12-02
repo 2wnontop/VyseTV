@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../anime/anime_page.dart';
 import '../party/watch_start.dart';
 import '../player/player_episodes.dart' show AnimeEpisodeStore, EpisodeStore;
+import '../player/player_menus.dart' show siblingServerForAudio;
 import '../home/up_next.dart';
 import '../player/player_page.dart';
 
@@ -18,9 +19,11 @@ import '../../core/theme.dart';
 import '../../core/lean.dart';
 import '../../core/tv_theme.dart';
 import '../../data/anime/anilist.dart';
+import '../../data/anime/anime_sources.dart' show animeServers;
 import '../../data/playback/watch_progress.dart';
 import '../../data/app_settings.dart';
 import '../../data/catalog/discover.dart';
+import '../../data/catalog/franchise.dart';
 import '../../data/catalog/meta_addons.dart';
 import '../../data/catalog/tmdb.dart';
 import '../../dpad/dpad_traversal.dart';
@@ -52,6 +55,7 @@ class DetailsPage extends StatefulWidget {
 class _DetailsPageState extends State<DetailsPage> {
   final _scroll = ScrollController();
   late Future<MediaDetails> _details = HomeFeed.instance.details(widget.media);
+  Franchise? _franchise;
 
   /// Which section tab is open below the header (null = the first one).
   String? _section;
@@ -59,6 +63,25 @@ class _DetailsPageState extends State<DetailsPage> {
   /// Height of header + tabs + open section, measured after layout. On wide screens the gap above
   /// is sized so that block sits on the bottom edge of the first screen.
   double? _blockH;
+
+  @override
+  void initState() {
+    super.initState();
+    _attachFranchise(_details);
+  }
+
+  void _attachFranchise(Future<MediaDetails> future) {
+    future.then((d) {
+      if (!mounted || _details != future) return;
+      if (d.media.isTv || d.media.anime || d.media.isAddon || d.parts.isNotEmpty) return;
+      HomeFeed.instance.franchise(d).then((f) {
+        if (!mounted || _details != future) return;
+        if (f != null && f.items.length >= 2) {
+          setState(() => _franchise = f);
+        }
+      });
+    }, onError: (_) {});
+  }
 
   @override
   void dispose() {
@@ -115,7 +138,13 @@ class _DetailsPageState extends State<DetailsPage> {
                         ),
                         SizedBox(height: phone ? 28 : 34),
                         if (snap.hasError)
-                          _LoadError(onRetry: () => setState(() => _details = HomeFeed.instance.details(widget.media)))
+                          _LoadError(
+                            onRetry: () => setState(() {
+                              _franchise = null;
+                              _details = HomeFeed.instance.details(widget.media);
+                              _attachFranchise(_details);
+                            }),
+                          )
                         else if (d == null)
                           const _CastSkeleton()
                         else
@@ -225,6 +254,24 @@ class _DetailsPageState extends State<DetailsPage> {
             itemHeight: videoW * 9 / 16 + (tv ? TvCard.textHeight(context, subtitle: true) : 0),
             spacing: gap,
             itemBuilder: (_, v, _) => _VideoCard(video: v),
+          ),
+        ),
+      if (_franchise case final f? when f.items.length >= 2)
+        (
+          'Complete Franchise',
+          Shelf<Media>(
+            title: '${f.name} · ${count(f.items.length, 'film')} · Release order',
+            load: () async => f.items,
+            maxItems: 80,
+            itemWidth: posterW,
+            itemHeight: posterW * 1.5 + (tv ? TvCard.textHeight(context, subtitle: true) : CardName.height),
+            spacing: gap,
+            itemBuilder: (_, m, i) => _FranchisePosterCard(
+              media: m,
+              order: i + 1,
+              current: m.id == d.media.id,
+              heroTag: 'franchise/${d.media.key}/${m.key}',
+            ),
           ),
         ),
       if (d.recommendations.isNotEmpty)
@@ -1433,4 +1480,128 @@ class _LoadError extends StatelessWidget {
       ],
     ),
   );
+}
+
+class _FranchisePosterCard extends StatelessWidget {
+  const _FranchisePosterCard({
+    required this.media,
+    required this.order,
+    required this.current,
+    required this.heroTag,
+  });
+
+  final Media media;
+  final int order;
+  final bool current;
+  final String heroTag;
+
+  @override
+  Widget build(BuildContext context) {
+    final detail = media.year ?? 'Upcoming';
+    void onTap() {
+      if (!current) openDetails(context, media, heroTag: heroTag);
+    }
+
+    return ValueListenableBuilder<List<WatchEntry>>(
+      valueListenable: WatchProgress.entries,
+      builder: (context, _, _) {
+        final watched = WatchProgress.isSeen(media);
+        Widget posterLayer({required bool hovered}) => Stack(
+              fit: StackFit.expand,
+              children: [
+                Hero(
+                  tag: heroTag,
+                  child: NetImage(
+                    url: media.poster(),
+                    fallback: Icons.movie_outlined,
+                  ),
+                ),
+                if (!hovered && !current)
+                  IgnorePointer(
+                    child: ColoredBox(color: Colors.black.withValues(alpha: .08)),
+                  ),
+                if (current)
+                  IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        border: Border.all(color: VyseColors.accent, width: 2),
+                      ),
+                    ),
+                  ),
+                Positioned(
+                  top: 7,
+                  left: 7,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: current ? VyseColors.accent : Colors.black.withValues(alpha: .72),
+                      borderRadius: BorderRadius.circular(5),
+                      border: current ? null : Border.all(color: Colors.white.withValues(alpha: .16)),
+                    ),
+                    child: Text(
+                      '#$order',
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.15,
+                        fontWeight: FontWeight.w800,
+                        color: current ? Colors.black : Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+                if (current)
+                  Positioned(
+                    top: 7,
+                    right: 7,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: .78),
+                        borderRadius: BorderRadius.circular(5),
+                        border: Border.all(color: VyseColors.accent.withValues(alpha: .7)),
+                      ),
+                      child: Text(
+                        'Viewing',
+                        style: TextStyle(
+                          fontSize: 10,
+                          height: 1.15,
+                          fontWeight: FontWeight.w700,
+                          color: VyseColors.accent,
+                        ),
+                      ),
+                    ),
+                  )
+                else if (watched)
+                  Positioned(
+                    top: 7,
+                    right: 7,
+                    child: Container(
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: .72),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.check_circle_rounded, size: 15, color: watchedGreen),
+                    ),
+                  ),
+              ],
+            );
+
+        if (tvLook) {
+          return TvCard(
+            title: media.title,
+            subtitle: detail,
+            onTap: onTap,
+            image: posterLayer(hovered: false),
+          );
+        }
+        return OutlineCard(
+          label: '${media.title} ($detail)',
+          onTap: onTap,
+          below: CardName(title: media.title, detail: detail),
+          builder: (hovered) => posterLayer(hovered: hovered),
+        );
+      },
+    );
+  }
 }

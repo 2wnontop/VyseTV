@@ -16,6 +16,7 @@ import '../profile/account_sheet.dart';
 import '../profile/profile_page.dart';
 import 'friends_view.dart';
 import 'member_list.dart';
+import 'peer_friends_view.dart';
 import 'rooms_view.dart';
 import 'party_widgets.dart';
 
@@ -147,33 +148,56 @@ class _Guest extends StatelessWidget {
   const _Guest({super.key});
 
   @override
-  Widget build(BuildContext context) => _Frame(
-    maxWidth: 520,
-    center: true,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const _Art(icon: Icons.celebration_rounded),
-        const SizedBox(height: 26),
-        const Text('Party', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: -1)),
-        const SizedBox(height: 10),
-        Text(
-          'Hang out with everyone on VyseTV. Profiles, friends, rooms, voice chat and watch parties, all in one place.',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 15, height: 1.5, color: VyseColors.textDim),
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: AppSettings.peerFriends,
+    builder: (context, peerEnabled, _) {
+      if (!peerEnabled) {
+        return _Frame(
+          maxWidth: 520,
+          center: true,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const _Art(icon: Icons.celebration_rounded),
+              const SizedBox(height: 26),
+              const Text('Party', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: -1)),
+              const SizedBox(height: 10),
+              Text(
+                'Hang out with everyone on VyseTV. Profiles, friends, rooms, voice chat and watch parties, all in one place.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 15, height: 1.5, color: VyseColors.textDim),
+              ),
+              const SizedBox(height: 28),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                alignment: WrapAlignment.center,
+                children: [
+                  PillButton(label: 'Create account', icon: Icons.person_add_alt_1_rounded, primary: true, onTap: () => showAccountSheet(context, register: true)),
+                  PillButton(label: 'Sign in', icon: Icons.login_rounded, onTap: () => showAccountSheet(context)),
+                ],
+              ),
+            ],
+          ),
+        );
+      }
+      return _Frame(
+        maxWidth: 1120,
+        child: PeerFriendsHub(
+          headerTrailing: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              PillButton(
+                label: 'Official Party Sign in',
+                icon: Icons.login_rounded,
+                onTap: () => showAccountSheet(context),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 28),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          alignment: WrapAlignment.center,
-          children: [
-            PillButton(label: 'Create account', icon: Icons.person_add_alt_1_rounded, primary: true, onTap: () => showAccountSheet(context, register: true)),
-            PillButton(label: 'Sign in', icon: Icons.login_rounded, onTap: () => showAccountSheet(context)),
-          ],
-        ),
-      ],
-    ),
+      );
+    },
   );
 }
 

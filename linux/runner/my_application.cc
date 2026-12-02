@@ -1,5 +1,13 @@
 #include "my_application.h"
 
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/joystick.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+
 #include <flutter_linux/flutter_linux.h>
 #ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
@@ -37,9 +45,163 @@ static bool enable_video_plane_transparency(GtkWindow* window, FlView* view) {
 #endif
 }
 
+struct LinuxGamepadState {
+  FlMethodChannel* channel = nullptr;
+  GtkWindow* window = nullptr;
+  int fds[4] = {-1, -1, -1, -1};
+  char names[4][128] = {{0}};
+  double stick_x[4] = {0, 0, 0, 0};
+  double stick_y[4] = {0, 0, 0, 0};
+  int hat_x[4] = {0, 0, 0, 0};
+  int hat_y[4] = {0, 0, 0, 0};
+  bool lt_down[4] = {false, false, false, false};
+  bool rt_down[4] = {false, false, false, false};
+  bool was_active = false;
+  int scan_ticks = 120;
+  guint timer_id = 0;
+};
+
+static void send_gamepad_button(FlMethodChannel* channel, const char* button, bool down) {
+  if (!channel) return;
+  g_autoptr(FlValue) args = fl_value_new_map();
+  fl_value_set_string_take(args, "button", fl_value_new_string(button));
+  fl_value_set_string_take(args, "down", fl_value_new_bool(down));
+  fl_method_channel_invoke_method(channel, "event", args, nullptr, nullptr, nullptr);
+}
+
+static void send_gamepad_stick(FlMethodChannel* channel, double x, double y) {
+  if (!channel) return;
+  g_autoptr(FlValue) args = fl_value_new_map();
+  fl_value_set_string_take(args, "x", fl_value_new_float(x));
+  fl_value_set_string_take(args, "y", fl_value_new_float(y));
+  fl_method_channel_invoke_method(channel, "stick", args, nullptr, nullptr, nullptr);
+}
+
+static void send_gamepad_connection(FlMethodChannel* channel, bool connected, const char* name) {
+  if (!channel) return;
+  g_autoptr(FlValue) args = fl_value_new_map();
+  fl_value_set_string_take(args, "connected", fl_value_new_bool(connected));
+  fl_value_set_string_take(args, "name", fl_value_new_string(name && name[0] ? name : "Game Controller"));
+  fl_method_channel_invoke_method(channel, "connection", args, nullptr, nullptr, nullptr);
+}
+
+static gboolean poll_linux_gamepads(gpointer user_data) {
+  auto* gp = static_cast<LinuxGamepadState*>(user_data);
+  if (!gp || !gp->channel || !gp->window) return G_SOURCE_REMOVE;
+
+  const bool active = gtk_window_is_active(gp->window) != FALSE;
+  if (gp->was_active && !active) {
+    fl_method_channel_invoke_method(gp->channel, "reset", nullptr, nullptr, nullptr, nullptr);
+  }
+  gp->was_active = active;
+
+  if (++gp->scan_ticks >= 120) {
+    gp->scan_ticks = 0;
+    for (int i = 0; i < 4; ++i) {
+      if (gp->fds[i] >= 0) continue;
+      char path[32];
+      snprintf(path, sizeof(path), "/dev/input/js%d", i);
+      const int fd = open(path, O_RDONLY | O_NONBLOCK);
+      if (fd >= 0) {
+        gp->fds[i] = fd;
+        gp->names[i][0] = '\0';
+        if (ioctl(fd, JSIOCGNAME(sizeof(gp->names[i])), gp->names[i]) < 0) {
+          snprintf(gp->names[i], sizeof(gp->names[i]), "Game Controller");
+        }
+        gp->stick_x[i] = 0;
+        gp->stick_y[i] = 0;
+        gp->hat_x[i] = 0;
+        gp->hat_y[i] = 0;
+        gp->lt_down[i] = false;
+        gp->rt_down[i] = false;
+        send_gamepad_connection(gp->channel, true, gp->names[i]);
+      }
+    }
+  }
+
+  for (int i = 0; i < 4; ++i) {
+    if (gp->fds[i] < 0) continue;
+    struct js_event ev;
+    while (true) {
+      const ssize_t n = read(gp->fds[i], &ev, sizeof(ev));
+      if (n == static_cast<ssize_t>(sizeof(ev))) {
+        const bool is_init = (ev.type & JS_EVENT_INIT) != 0;
+        const uint8_t type = ev.type & ~JS_EVENT_INIT;
+        if (is_init || !active) continue;
+        if (type == JS_EVENT_BUTTON) {
+          const char* btn = nullptr;
+          switch (ev.number) {
+            case 0: btn = "a"; break;
+            case 1: btn = "b"; break;
+            case 2: btn = "x"; break;
+            case 3: btn = "y"; break;
+            case 4: btn = "lb"; break;
+            case 5: btn = "rb"; break;
+            case 6: btn = "select"; break;
+            case 7: btn = "start"; break;
+            default: break;
+          }
+          if (btn) send_gamepad_button(gp->channel, btn, ev.value != 0);
+        } else if (type == JS_EVENT_AXIS) {
+          if (ev.number == 0) {
+            gp->stick_x[i] = static_cast<double>(ev.value) / 32767.0;
+            send_gamepad_stick(gp->channel, gp->stick_x[i], gp->stick_y[i]);
+          } else if (ev.number == 1) {
+            gp->stick_y[i] = -static_cast<double>(ev.value) / 32767.0;
+            send_gamepad_stick(gp->channel, gp->stick_x[i], gp->stick_y[i]);
+          } else if (ev.number == 6) {
+            const int hx = ev.value > 16384 ? 1 : (ev.value < -16384 ? -1 : 0);
+            if (hx != gp->hat_x[i]) {
+              if (gp->hat_x[i] == -1) send_gamepad_button(gp->channel, "left", false);
+              if (gp->hat_x[i] == 1) send_gamepad_button(gp->channel, "right", false);
+              gp->hat_x[i] = hx;
+              if (hx == -1) send_gamepad_button(gp->channel, "left", true);
+              if (hx == 1) send_gamepad_button(gp->channel, "right", true);
+            }
+          } else if (ev.number == 7) {
+            const int hy = ev.value > 16384 ? 1 : (ev.value < -16384 ? -1 : 0);
+            if (hy != gp->hat_y[i]) {
+              if (gp->hat_y[i] == -1) send_gamepad_button(gp->channel, "up", false);
+              if (gp->hat_y[i] == 1) send_gamepad_button(gp->channel, "down", false);
+              gp->hat_y[i] = hy;
+              if (hy == -1) send_gamepad_button(gp->channel, "up", true);
+              if (hy == 1) send_gamepad_button(gp->channel, "down", true);
+            }
+          } else if (ev.number == 2) {
+            if (!gp->lt_down[i] && ev.value > 16384) {
+              gp->lt_down[i] = true;
+              send_gamepad_button(gp->channel, "lt", true);
+            } else if (gp->lt_down[i] && ev.value < 8192) {
+              gp->lt_down[i] = false;
+              send_gamepad_button(gp->channel, "lt", false);
+            }
+          } else if (ev.number == 5) {
+            if (!gp->rt_down[i] && ev.value > 16384) {
+              gp->rt_down[i] = true;
+              send_gamepad_button(gp->channel, "rt", true);
+            } else if (gp->rt_down[i] && ev.value < 8192) {
+              gp->rt_down[i] = false;
+              send_gamepad_button(gp->channel, "rt", false);
+            }
+          }
+        }
+      } else {
+        if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+          close(gp->fds[i]);
+          gp->fds[i] = -1;
+          send_gamepad_connection(gp->channel, false, gp->names[i]);
+        }
+        break;
+      }
+    }
+  }
+  return G_SOURCE_CONTINUE;
+}
+
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  LinuxGamepadState* gamepad;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -115,6 +277,16 @@ static void my_application_activate(GApplication* application) {
   mpv_audio_listener_plugin_register_with_registrar(
       fl_plugin_registry_get_registrar_for_plugin(FL_PLUGIN_REGISTRY(view), "MpvAudioListenerPlugin"));
 
+  if (!self->gamepad) {
+    self->gamepad = new LinuxGamepadState();
+    self->gamepad->window = window;
+    g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+    FlEngine* engine = fl_view_get_engine(view);
+    self->gamepad->channel = fl_method_channel_new(
+        fl_engine_get_binary_messenger(engine), "vyse/gamepad", FL_METHOD_CODEC(codec));
+    self->gamepad->timer_id = g_timeout_add(16, poll_linux_gamepads, self->gamepad);
+  }
+
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
@@ -160,6 +332,21 @@ static void my_application_shutdown(GApplication* application) {
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  if (self->gamepad) {
+    if (self->gamepad->timer_id != 0) {
+      g_source_remove(self->gamepad->timer_id);
+      self->gamepad->timer_id = 0;
+    }
+    for (int i = 0; i < 4; ++i) {
+      if (self->gamepad->fds[i] >= 0) {
+        close(self->gamepad->fds[i]);
+        self->gamepad->fds[i] = -1;
+      }
+    }
+    g_clear_object(&self->gamepad->channel);
+    delete self->gamepad;
+    self->gamepad = nullptr;
+  }
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }

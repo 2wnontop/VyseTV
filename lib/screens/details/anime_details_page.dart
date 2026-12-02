@@ -762,11 +762,24 @@ class _AnimeTrailer extends StatelessWidget {
 class _AudioToggle extends StatelessWidget {
   const _AudioToggle();
 
+  void _pickAudio(String lang) {
+    AppSettings.animeAudio.set(lang);
+    final preferred = AppSettings.animePreferredServer.value;
+    if (preferred.isNotEmpty) {
+      final wantAudio = lang.isEmpty ? null : lang;
+      final cur = animeServers.where((s) => s.name == preferred).firstOrNull;
+      if (cur != null && cur.audio != wantAudio) {
+        final sibling = siblingServerForAudio(animeServers, preferred, lang);
+        AppSettings.animePreferredServer.set(sibling ?? '');
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<String>(
     valueListenable: AppSettings.animeAudio,
     builder: (context, audio, _) {
-      final dub = audio.isNotEmpty;
+      final dub = audio.isNotEmpty && audio.toLowerCase() != 'japanese';
       Widget side(String label, bool on, VoidCallback pick) => Pressable(
         onTap: on ? () {} : pick,
         builder: (context, hovered, _) => AnimatedContainer(
@@ -796,8 +809,8 @@ class _AudioToggle extends StatelessWidget {
             border: Border.all(color: VyseColors.ink.withValues(alpha: .08)),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            side('Sub', !dub, () => AppSettings.animeAudio.set('')),
-            side('Dub', dub, () => AppSettings.animeAudio.set('English')),
+            side('Sub', !dub, () => _pickAudio('')),
+            side('Dub', dub, () => _pickAudio('English')),
           ]),
         ),
       );

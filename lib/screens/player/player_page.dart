@@ -30,6 +30,7 @@ import '../../data/anime/anime_sources.dart';
 import '../../data/anime/anime_tmdb.dart';
 import '../../data/playback/intro_db.dart';
 import '../../data/party/party.dart' show PartyPresence;
+import '../../data/party/peer_friends.dart';
 import '../../data/party/rooms.dart' show Rooms;
 import '../../data/party/voice.dart';
 import '../party/party_strip.dart';
@@ -57,6 +58,7 @@ import '../../data/subtitles/sound_sync.dart';
 import '../../data/subtitles/subtitle_style.dart';
 import '../../data/subtitles/subtitle_match.dart';
 import '../../data/subtitles/subtitles.dart' as sub;
+import '../../data/catalog/content_warning.dart';
 import '../../data/catalog/meta_addons.dart';
 import '../../data/catalog/tmdb.dart' hide Video;
 import '../../data/discord/discord_status.dart';
@@ -75,9 +77,12 @@ import 'player_episodes.dart';
 import 'player_info.dart';
 import 'player_menus.dart';
 import 'caption_overlay.dart';
+import 'content_warning_overlay.dart';
+import 'friends_edge_drawer.dart';
 import 'picture_shape.dart';
 import 'seek_burst.dart';
 import 'sources_page.dart';
+import 'video_brightness.dart';
 import 'volume_slider.dart';
 import '../../media_servers/media_servers.dart' show serverError;
 import 'subtitle_sync_panel.dart';
@@ -488,6 +493,20 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
   bool _started = false; // first frame shown; the backdrop stays away after that
   bool _playing = false;
   String? _error;
+  ContentWarning? _contentWarning;
+  bool _contentWarningVisible = false;
+  bool _contentWarningShown = false;
+  Timer? _contentWarningTimer;
+
+  // ── private friend Watch Together sync ──
+  StreamSubscription<PeerSyncCommand>? _peerSyncSub;
+  Timer? _peerHeartbeatTimer;
+  Timer? _peerBufferTimer;
+  Timer? _peerGoTimer;
+  bool _applyingPeerSync = false;
+  bool _peerReadySent = false;
+  bool _peerSentBuffering = false;
+  String? _peerStatusBanner;
 
   // ── sources & subtitles ──
   List<StreamSource> _sources = [];
@@ -602,6 +621,11 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
   /// the controls, hide them and return to the picture; else what Back always did (leave
   /// full screen, then leave the player).
   void _backKey() {
+    if (_brightnessOpen) {
+      setState(() => _brightnessOpen = false);
+      _poke();
+      return;
+    }
     if (!_locked && _chrome && _picture.backToPicture()) {
       _hide?.cancel();
       setState(() => _chrome = false);
@@ -624,6 +648,9 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
   bool _dragBrightness = false;
   double _swipeLevel = 0; // where the swipe has the volume, before it rests on 100% (snapToFullVolume)
   bool _panel = false;
+  bool _brightnessOpen = false;
+  bool _videoBrightnessHud = false;
+  Timer? _videoBrightnessHudTimer;
   bool _sync = false; // subtitle sync panel
   double _subOffset = 0; // seconds added to subtitle times
   bool _fullscreen = false;
@@ -665,6 +692,8 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
   bool _subsLoading = true;
   List<pz.AudioTrack> _audioTracks = const [];
   pz.AudioTrack? _audioNow;
+  bool _audioChosen = false; // picked by hand for this episode: don't override with animeAudio
+  int _audioAutoPickedOpenSeq = -1; // _openSeq whose embedded audio track was auto-selected
   List<SyncCue> _cues = const []; // lines of the subtitle in use, for the sync panel
   // ── automatic subtitle sync (data/subtitles/auto_sync.dart): the downloaded file in use is
   // timed by the video's own subtitles, read from the video file's index, or heard as the film
@@ -721,6 +750,8 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     if (SubLog.enabled) unawaited(_player.setLogLevel('info').catchError((Object _) {}));
     _poke();
     _scheduleUpNext();
+    unawaited(_loadContentWarning());
+    _initPeerSync();
     if (widget.party) {
       WatchParty.playerOpen++;
       WatchParty.state.addListener(_partyChanged);
@@ -745,6 +776,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
         if (v && _earAtWork && _started && !_reopening && DateTime.now().difference(_seekAt) > const Duration(seconds: 3)) _earGivesWay();
         // the report card counts a stop to load again (a seek's own loading is not one)
         if (v && _reportFrame && !_reopening && DateTime.now().difference(_seekAt) > const Duration(seconds: 3)) _editReport((r) => r.withRebuffer());
+        _onPeerBufferingChanged(v);
         if (!widget.party) return;
         _stallTimer?.cancel();
         if (v) {
@@ -780,6 +812,8 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
         if (!_started && !_buffering && p > Duration.zero && mounted) {
           setState(() => _started = true);
           _discord();
+          _maybeShowContentWarning();
+          _checkPeerReadyBarrier();
         }
       }))
       ..add(_player.streams.duration.listen((d) {
@@ -796,6 +830,14 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
       ..add(_player.streams.tracks.listen((t) {
         final audio = t.audio.where((a) => a.id != 'auto' && a.id != 'no').toList();
         if (mounted) setState(() => _audioTracks = audio);
+        final prefAudio = _preferredAudioLang;
+        if (prefAudio != null && !_audioChosen && audio.length > 1 && _audioAutoPickedOpenSeq != _openSeq) {
+          final pick = audio.where((a) => matchesAudioLanguage(a.language, a.title, prefAudio)).firstOrNull;
+          if (pick != null) {
+            _audioAutoPickedOpenSeq = _openSeq;
+            if (_audioNow?.id != pick.id) unawaited(_player.selectAudioTrack(pick));
+          }
+        }
         _scanTimer?.cancel();
         _scanTimer = Timer(const Duration(milliseconds: 300), _scanEmbedded);
         // after every load (a reopen for a seek, a quality or server switch), make sure the
@@ -818,7 +860,10 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
         _reportFirstFrame();
         _usenetFirstFrame();
       }))
-      ..add(_player.streams.fileLoaded.listen((_) => unawaited(_applyShape(fresh: true))))
+      ..add(_player.streams.fileLoaded.listen((_) {
+        unawaited(_applyShape(fresh: true));
+        if (_subPath != null || _embeddedSid != null) unawaited(_checkSubs('file loaded', retried: true));
+      }))
       // (why it did not play: on the report card, and said on screen when it ended the video)
       ..add(_player.streams.fileLoadFailed.listen((_) => _gaveUp = true))
       ..add(_player.streams.error.listen(_onPlayerError))
@@ -967,6 +1012,8 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     if (pz.Pip.active.value) unawaited(pz.Pip.exit());
     _sleepTimer?.cancel();
     _tapSkipTimer?.cancel();
+    _contentWarningTimer?.cancel();
+    _disposePeerSync();
     _ear.stop();
     unawaited(_display.restore());
     _scanTimer?.cancel();
@@ -993,6 +1040,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     _sourcesRegion.dispose();
     _lockTimer?.cancel();
     _hudTimer?.cancel();
+    _videoBrightnessHudTimer?.cancel();
     // give the screen its own brightness back
     if (_brightnessChanged) ScreenBrightness.instance.resetApplicationScreenBrightness().catchError((Object _) {});
     for (final s in _subs) {
@@ -1155,6 +1203,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     }
     _seekTo(to);
     _partyReport(position: to);
+    _peerSyncSend(PeerSyncAction.seek, position: to.inMilliseconds / 1000, playing: _playing);
   }
 
   /// The bar goes to [to] at once; the engine gets it through [_seekBurst]: at once when nothing
@@ -1318,6 +1367,9 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     } else {
       await mpv.setProperty('sub-files', path);
     }
+    if (_preferredAudioLang case final prefAudio?) {
+      await mpv.setProperty('alang', audioLangCodes(prefAudio).join(','));
+    }
     // mpv only switches an external file on by itself when its language is a wanted one
     final lang = path == null ? null : RegExp(r'\.([a-z]{2,3})\.\w+$').firstMatch(path)?[1];
     if (lang != null) await mpv.setProperty('slang', lang);
@@ -1383,6 +1435,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
         : (src.hls && !_nativeHlsSeek && _variants.isNotEmpty ? StreamProxy.narrow(src.url, _highest.url) : src.url);
     if (!src.hls) {
       // another file of the same episode: open it where we are
+      _audioAutoPickedOpenSeq = -1;
       _holdAt(at);
       await _prepOpen();
       await _open(pz.Media(_playUrl, headers: src.headers, start: at), play: _playing);
@@ -1400,10 +1453,22 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
 
   void _pickSource(int i) {
     if (i == _source) return;
+    final id = _loadId;
+    final src = _sources[i];
     final at = _position.value;
-    _switch('Switching to ${_sources[i].server}', () => _source = i);
-    _playSource(_sources[i], at: at);
-    if (widget.anime != null) _useAnimeExtras(_sources[i], _loadId); // skip times from this stream, subs from all
+    _switch('Switching to ${src.server}', () => _source = i);
+    // Update skip segments immediately, and refresh/attach subtitles after _playSource opens
+    // the new stream so mpv's sub-add never races _player.open().
+    if (widget.anime != null) {
+      final s = _animeStreams[src.server];
+      if (s != null) setState(() => _segments = s.segments);
+    }
+    unawaited(() async {
+      await _playSource(src, at: at);
+      if (!mounted || id != _loadId) return;
+      _openedLoadId = id;
+      if (widget.anime != null) _useAnimeExtras(src, id);
+    }());
   }
 
   String _audioName(pz.AudioTrack t) {
@@ -1608,14 +1673,61 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
 
   // ── picture (More tab) ──
 
-  static final List<Listenable> _pictureSettings = [AppSettings.upscaler, AppSettings.ambientLight];
+  static final List<Listenable> _pictureSettings = [AppSettings.upscaler, AppSettings.ambientLight, AppSettings.videoBrightness];
 
   void _pictureChanged() {
     unawaited(_applyPicture());
     if (mounted) setState(() {});
   }
 
+  Future<void> _applyVideoBrightness() async {
+    final p = clampVideoBrightness(AppSettings.videoBrightness.value);
+    if (!kIsWeb && Platform.isMacOS) {
+      await _player.setVideoBrightness(p.toDouble()).catchError((Object _) {});
+      return;
+    }
+    if (_notMpv || (!kIsWeb && Platform.isIOS)) return;
+    final props = videoBrightnessMpvProps(p);
+    await _player.setProperty('brightness', '${props.brightness}').catchError((Object _) {});
+    await _player.setProperty('gamma', '${props.gamma}').catchError((Object _) {});
+  }
+
+  void _setVideoBrightness(int percent, {bool showHud = false}) {
+    final next = clampVideoBrightness(percent);
+    if (AppSettings.videoBrightness.value != next) {
+      AppSettings.videoBrightness.set(next);
+    } else {
+      unawaited(_applyVideoBrightness());
+    }
+    if (showHud) _flashVideoBrightnessHud();
+  }
+
+  void _nudgeVideoBrightness(int delta) {
+    _setVideoBrightness(AppSettings.videoBrightness.value + delta, showHud: true);
+  }
+
+  void _flashVideoBrightnessHud() {
+    _videoBrightnessHudTimer?.cancel();
+    if (mounted) setState(() => _videoBrightnessHud = true);
+    _videoBrightnessHudTimer = Timer(const Duration(milliseconds: 950), () {
+      if (mounted) setState(() => _videoBrightnessHud = false);
+    });
+  }
+
+  void _toggleBrightnessPopover() {
+    setState(() {
+      _brightnessOpen = !_brightnessOpen;
+      if (_brightnessOpen) {
+        _panel = false;
+        _sync = false;
+        _episodes = false;
+      }
+    });
+    _poke();
+  }
+
   Future<void> _applyPicture() async {
+    await _applyVideoBrightness();
     if (_notMpv) return; // upscaling and ambient lighting are mpv shaders
     await _effects.apply(
       upscaler: pz.Upscaler.chosen(AppSettings.upscaler.value),
@@ -1764,6 +1876,295 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     await _display.match(fps: fps, duration: _duration.value, width: _videoW, height: _videoH);
   }
 
+  Future<void> _loadContentWarning() async {
+    try {
+      final ContentWarning resolved;
+      if (widget.anime != null || widget.media.anime) {
+        final full = await AniList.details(widget.media.id);
+        resolved = ContentWarningResolver.fromAnime(full);
+      } else {
+        final d = await HomeFeed.instance.details(widget.media);
+        resolved = ContentWarningResolver.fromTmdb(d);
+      }
+      if (!mounted || resolved.isEmpty) return;
+      _contentWarning = resolved;
+      if (_started && !_contentWarningShown && _position.value < const Duration(seconds: 25)) {
+        _maybeShowContentWarning();
+      }
+    } catch (_) {}
+  }
+
+  void _maybeShowContentWarning() {
+    if (!mounted || _contentWarningShown || !AppSettings.contentWarning.value || widget.mini || pz.Pip.active.value) {
+      return;
+    }
+    final w = _contentWarning;
+    if (w == null || w.isEmpty) return;
+    _contentWarningShown = true;
+    _contentWarningTimer?.cancel();
+    setState(() => _contentWarningVisible = true);
+    _contentWarningTimer = Timer(const Duration(seconds: 7), () {
+      if (mounted) setState(() => _contentWarningVisible = false);
+    });
+  }
+
+  void _initPeerSync() {
+    final svc = PeerFriendsService.instance;
+    if (!svc.isReady) unawaited(svc.initialize());
+    svc.setCurrentlyWatching(_ep == null ? widget.media.title : '${widget.media.title} · ${_ep!.code}');
+    final s = svc.activeSession.value;
+    if (s != null && s.phase == PeerSyncPhase.waitingForGo && s.media.key == widget.media.key) {
+      if (s.targetPositionSec > 1) {
+        _resumeOverride = Duration(milliseconds: (s.targetPositionSec * 1000).round());
+      }
+      _peerStatusBanner = 'Loading to sync with ${s.friendName}…';
+    }
+    _peerSyncSub = svc.syncCommands.listen(_onPeerSyncCommand);
+    _peerHeartbeatTimer = Timer.periodic(const Duration(seconds: 5), (_) => _sendPeerHeartbeat());
+  }
+
+  void _disposePeerSync() {
+    _peerSyncSub?.cancel();
+    _peerHeartbeatTimer?.cancel();
+    _peerBufferTimer?.cancel();
+    _peerGoTimer?.cancel();
+    final svc = PeerFriendsService.instance;
+    svc.setCurrentlyWatching(null);
+    if (svc.activeSession.value != null) {
+      unawaited(svc.leaveWatchSession());
+    }
+  }
+
+  Future<void> _askFriendToWatch(PeerFriend friend) async {
+    final posSec = _position.value.inMilliseconds / 1000;
+    final session = await PeerFriendsService.instance.sendWatchInvite(
+      friendId: friend.peerId,
+      media: widget.media,
+      season: _ep?.season,
+      episode: _ep?.number,
+      episodeName: _ep?.name,
+      positionSeconds: posSec,
+    );
+    if (session != null && mounted) {
+      showToast(
+        context,
+        Text('Asked ${friend.name} to watch together', style: const TextStyle(fontSize: 13)),
+        icon: Icons.live_tv_rounded,
+      );
+    }
+  }
+
+  void _forcePeerSyncNow() {
+    _peerSyncSend(
+      PeerSyncAction.seek,
+      position: _position.value.inMilliseconds / 1000,
+      playing: _playing,
+      rate: _speed,
+    );
+    if (mounted) {
+      showToast(context, const Text('Synced timestamp with friend', style: TextStyle(fontSize: 13)), icon: Icons.sync_rounded);
+    }
+  }
+
+  void _peerSyncSend(
+    PeerSyncAction action, {
+    required double position,
+    required bool playing,
+    double? rate,
+    String? label,
+  }) {
+    if (_applyingPeerSync) return;
+    final s = PeerFriendsService.instance.activeSession.value;
+    if (s == null || s.phase != PeerSyncPhase.synced) return;
+    unawaited(PeerFriendsService.instance.sendSyncAction(
+      action: action,
+      position: position,
+      playing: playing,
+      rate: rate ?? _speed,
+      label: label,
+    ));
+  }
+
+  void _checkPeerReadyBarrier() {
+    final s = PeerFriendsService.instance.activeSession.value;
+    if (s == null || s.phase != PeerSyncPhase.waitingForGo || _peerReadySent) return;
+    _peerReadySent = true;
+    _applyingPeerSync = true;
+    try {
+      final target = Duration(milliseconds: (s.targetPositionSec * 1000).round());
+      if ((_position.value - target).abs() > const Duration(milliseconds: 1200) && _duration.value > Duration.zero) {
+        _seekTo(target);
+      }
+      _player.pause();
+    } finally {
+      _applyingPeerSync = false;
+    }
+    if (mounted) setState(() => _peerStatusBanner = 'Ready — starting with ${s.friendName}…');
+    unawaited(PeerFriendsService.instance.notifyPlayerReady(s.targetPositionSec));
+  }
+
+  void _onPeerBufferingChanged(bool buffering) {
+    final s = PeerFriendsService.instance.activeSession.value;
+    if (s == null || s.phase != PeerSyncPhase.synced || !_started) return;
+    _peerBufferTimer?.cancel();
+    if (buffering && _playing) {
+      _peerBufferTimer = Timer(const Duration(milliseconds: 1500), () {
+        if (!mounted || !_buffering || !_started) return;
+        _peerSentBuffering = true;
+        unawaited(PeerFriendsService.instance.sendBuffering(
+          buffering: true,
+          position: _position.value.inMilliseconds / 1000,
+        ));
+      });
+    } else if (!buffering && _peerSentBuffering) {
+      _peerSentBuffering = false;
+      unawaited(PeerFriendsService.instance.sendBuffering(
+        buffering: false,
+        position: _position.value.inMilliseconds / 1000,
+      ));
+    }
+  }
+
+  void _sendPeerHeartbeat() {
+    final s = PeerFriendsService.instance.activeSession.value;
+    if (s == null || s.phase != PeerSyncPhase.synced || !s.isInitiator || !_started || !_playing || _buffering) return;
+    _peerSyncSend(
+      PeerSyncAction.heartbeat,
+      position: _position.value.inMilliseconds / 1000,
+      playing: true,
+      rate: _speed,
+    );
+  }
+
+  static String _fmtPeerSec(double seconds) {
+    final total = seconds.round().clamp(0, 86400);
+    final h = total ~/ 3600;
+    final m = (total % 3600) ~/ 60;
+    final s = total % 60;
+    final mm = m.toString().padLeft(2, '0');
+    final ss = s.toString().padLeft(2, '0');
+    return h > 0 ? '$h:$mm:$ss' : '$m:$ss';
+  }
+
+  void _onPeerSyncCommand(PeerSyncCommand cmd) {
+    if (!mounted) return;
+    _applyingPeerSync = true;
+    try {
+      final target = Duration(milliseconds: (cmd.position * 1000).round());
+      switch (cmd.action) {
+        case PeerSyncAction.go:
+          _peerGoTimer?.cancel();
+          if ((_position.value - target).abs() > const Duration(milliseconds: 700) && _duration.value > Duration.zero) {
+            _seekTo(target);
+          }
+          _player.pause();
+          setState(() => _peerStatusBanner = 'Starting together with ${cmd.friendName}…');
+          _peerGoTimer = Timer(Duration(milliseconds: cmd.goDelayMs.clamp(0, 1500)), () {
+            if (!mounted) return;
+            _applyingPeerSync = true;
+            try {
+              setState(() => _peerStatusBanner = null);
+              _player.play();
+            } finally {
+              _applyingPeerSync = false;
+            }
+          });
+
+        case PeerSyncAction.play:
+          if ((_position.value - target).abs() > const Duration(milliseconds: 1000)) _seekTo(target);
+          setState(() => _peerStatusBanner = null);
+          _player.play();
+          showToast(context, Text('${cmd.friendName} resumed', style: const TextStyle(fontSize: 13)), icon: Icons.play_arrow_rounded);
+
+        case PeerSyncAction.pause:
+          if ((_position.value - target).abs() > const Duration(milliseconds: 1000)) _seekTo(target);
+          _player.pause();
+          if (cmd.label != null && cmd.label!.contains('waiting')) {
+            setState(() => _peerStatusBanner = cmd.label);
+          } else {
+            showToast(context, Text('${cmd.friendName} paused', style: const TextStyle(fontSize: 13)), icon: Icons.pause_rounded);
+          }
+
+        case PeerSyncAction.seek:
+          _seekTo(target);
+          showToast(
+            context,
+            Text('${cmd.friendName} jumped to ${_fmtPeerSec(cmd.position)}', style: const TextStyle(fontSize: 13)),
+            icon: Icons.fast_forward_rounded,
+          );
+
+        case PeerSyncAction.skip:
+          setState(() {
+            if (_segNow != null) _segDismissed.add(_segNow!);
+            _segNow = null;
+          });
+          _seekTo(target);
+          showToast(
+            context,
+            Text('${cmd.friendName} ${cmd.label ?? 'skipped ahead'}', style: const TextStyle(fontSize: 13)),
+            icon: Icons.skip_next_rounded,
+          );
+
+        case PeerSyncAction.speed:
+          setState(() => _speed = cmd.rate);
+          _player.setRate(cmd.rate);
+          showToast(
+            context,
+            Text('${cmd.friendName} set speed to ${_speedLabel(cmd.rate)}', style: const TextStyle(fontSize: 13)),
+            icon: Icons.speed_rounded,
+          );
+
+        case PeerSyncAction.buffering:
+          if (cmd.buffering) {
+            _player.pause();
+            setState(() => _peerStatusBanner = cmd.label ?? 'Waiting for ${cmd.friendName} to buffer…');
+          } else {
+            if ((_position.value - target).abs() > const Duration(milliseconds: 1000)) _seekTo(target);
+            setState(() => _peerStatusBanner = null);
+            _player.play();
+          }
+
+        case PeerSyncAction.heartbeat:
+          if (_started && !_buffering) {
+            if ((_speed - cmd.rate).abs() > 0.01) {
+              setState(() => _speed = cmd.rate);
+              _player.setRate(cmd.rate);
+            }
+            if ((_position.value - target).abs() > const Duration(milliseconds: 1800)) {
+              _seekTo(target);
+            }
+          }
+
+        case PeerSyncAction.episode:
+          if (cmd.episode != null) {
+            _peerReadySent = false;
+            final nextEp = PlayerEpisode(
+              season: cmd.season ?? (widget.media.anime ? 0 : (_ep?.season ?? 1)),
+              number: cmd.episode!,
+              name: cmd.episodeName,
+            );
+            setState(() {
+              _ep = nextEp;
+              _peerStatusBanner = 'Loading ${nextEp.code} to sync with ${cmd.friendName}…';
+            });
+            _resumeOverride = Duration.zero;
+            unawaited(_loadAndPlay());
+          }
+
+        case PeerSyncAction.leave:
+          _peerGoTimer?.cancel();
+          setState(() => _peerStatusBanner = null);
+          showToast(
+            context,
+            Text(cmd.label ?? '${cmd.friendName} left the watch session', style: const TextStyle(fontSize: 13)),
+            icon: Icons.people_outline_rounded,
+          );
+      }
+    } finally {
+      _applyingPeerSync = false;
+    }
+  }
+
   void _pipChanged() {
     if (mounted) setState(() {});
     unawaited(_applyShape()); // (a small window shows the whole picture)
@@ -1773,12 +2174,35 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
   /// Linux, where the app window itself becomes the small player, the video with a few controls.
   Widget _pipView() {
     final video = pz.VyseVideo(key: _videoKey, player: _player);
+    if (!kIsWeb && Platform.isMacOS) {
+      return Material(
+        color: Colors.black,
+        child: CallbackShortcuts(
+          bindings: {
+            ...backBindings(pz.Pip.exit),
+            const SingleActivator(LogicalKeyboardKey.keyI, includeRepeats: false): pz.Pip.exit,
+            const SingleActivator(LogicalKeyboardKey.space): _togglePause,
+          },
+          child: Focus(
+            autofocus: true,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                video,
+                PipActiveOverlay(onExit: pz.Pip.exit),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     if (kIsWeb || !(Platform.isWindows || Platform.isLinux)) return Material(color: Colors.transparent, child: video);
     return Material(
       color: Colors.transparent,
       child: CallbackShortcuts(
         bindings: {
           ...backBindings(pz.Pip.exit), // Escape, a remote's Back, a controller's B
+          const SingleActivator(LogicalKeyboardKey.keyI, includeRepeats: false): pz.Pip.exit,
           const SingleActivator(LogicalKeyboardKey.space): _togglePause,
         },
         child: Focus(
@@ -1787,6 +2211,22 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
         ),
       ),
     );
+  }
+
+  bool _pipBusy = false;
+
+  Future<void> _togglePip() async {
+    if (!_pipOk || _pipBusy) return;
+    _pipBusy = true;
+    try {
+      if (pz.Pip.active.value) {
+        await pz.Pip.exit();
+      } else {
+        await _enterPip();
+      }
+    } finally {
+      _pipBusy = false;
+    }
   }
 
   Future<void> _enterPip() async {
@@ -1927,9 +2367,30 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     _resumeAt = _resumeOverride ??
         (saved != null && saved.season == ep?.season && saved.episode == ep?.number && saved.fraction < WatchProgress.finishedAt ? saved.position : null);
     _resumeOverride = null;
-    // carrying on with this film or episode: the subtitle and timing you had beat Settings
+    // carrying on with this film or episode: the subtitle and timing you had beat Settings,
+    // unless a preferred anime subtitle source is set and the saved state was "off" or different
     final sameEp = saved != null && saved.season == ep?.season && saved.episode == ep?.number;
-    _restoreSub = sameEp && !_follower ? saved.subtitle : null;
+    final savedSub = sameEp && !_follower ? saved.subtitle : null;
+    final subPref = _activeSubPref;
+    bool savedMatchesPref(Map<String, dynamic> s, String pref) {
+      if (s['off'] == true) return false;
+      final savedLang = '${s['lang'] ?? ''}'.split('-').first;
+      final wantLang = sub.preferredLang().split('-').first;
+      if (savedLang.isNotEmpty && savedLang != 'und' && savedLang != wantLang) return false;
+      final p = parseSubtitlePref(pref);
+      final savedProv = '${s['provider'] ?? ''}';
+      if (savedProv != p.provider) return false;
+      if (p.release != null) {
+        final savedRel = subtitleReleaseOf('${s['release'] ?? ''}', '${s['language'] ?? ''}');
+        if (savedRel.toLowerCase() != p.release!.toLowerCase()) return false;
+      }
+      return true;
+    }
+    final skipRestore = (widget.anime != null || _films) && savedSub != null && (
+      (!AppSettings.autoSubtitles.value && savedSub['off'] != true) ||
+      (subPref.isNotEmpty && AppSettings.autoSubtitles.value && !savedMatchesPref(savedSub, subPref))
+    );
+    _restoreSub = skipRestore ? null : savedSub;
     _autoOffset = null;
     if (_restoreSub != null && _restoreSub!['off'] != true) {
       _subOffset = saved!.subDelay;
@@ -1939,9 +2400,22 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     _player.stop();
     _subPath = null;
     _autoSyncStop();
+    _contentWarningTimer?.cancel();
+    if (_loadId > 1 && ep != null && !_applyingPeerSync && PeerFriendsService.instance.activeSession.value != null) {
+      _peerReadySent = false;
+      _peerStatusBanner = 'Waiting for ${PeerFriendsService.instance.activeSession.value!.friendName} to load ${ep.code}…';
+      unawaited(PeerFriendsService.instance.sendEpisodeChange(
+        media: widget.media,
+        season: ep.season,
+        episode: ep.number,
+        episodeName: ep.name,
+      ));
+    }
     setState(() {
       _loadingSources = true;
       _started = false;
+      _contentWarningVisible = false;
+      _contentWarningShown = false;
       _error = null;
       _failure = null;
       _loadNote = null;
@@ -1962,6 +2436,12 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
       _cues = const [];
       _subsLoading = true;
     });
+    _subsPickedRank = 99;
+    _audioChosen = false;
+    _audioAutoPickedOpenSeq = -1;
+    _wantedAnimeServer = null;
+    _deadAnimeServers.clear();
+    _resolvingAnime.clear();
     _animeStreams.clear();
     _addonSubs = const [];
     _siteSubs = const [];
@@ -2000,12 +2480,19 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     final host = _follower ? WatchParty.state.value : null;
     final theirs = filmSourcesFrom(host?.sources ?? const []);
     _hostOrder = theirs.isNotEmpty;
+    final filmPref = !_hostOrder && AppSettings.filmPreferredServer.value.isNotEmpty
+        ? AppSettings.filmPreferredServer.value
+        : null;
+    final baseOrder = _hostOrder ? theirs : activeFilmSources();
+    final filmOrder = filmPref != null
+        ? [...baseOrder.where((s) => s.id == filmPref), ...baseOrder.where((s) => s.id != filmPref)]
+        : baseOrder;
     final session = _session = FilmSession(
       tmdbId: widget.media.id,
       isTv: widget.media.isTv,
       season: fs,
       episode: fe,
-      order: _hostOrder ? theirs : activeFilmSources(),
+      order: filmOrder,
       dash: _notMpv || !Platform.isLinux,
       onChange: () {
         if (mounted && id == _loadId) setState(() {});
@@ -2015,8 +2502,8 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     _wanted = null;
     // One source at a time: the first link that plays is used, and nothing else is asked
     // unless you pick another source from the menu.
-    // (in a party the host's source; carrying on, the one it played from last time)
-    final hit = await session.firstHit(first: host?.server ?? saved?.server, stop: () => !mounted || id != _loadId || _userPicked);
+    // (in a party the host's source; otherwise preferred source or the one used last time)
+    final hit = await session.firstHit(first: host?.server ?? filmPref ?? saved?.server, stop: () => !mounted || id != _loadId || _userPicked);
     if (!mounted || id != _loadId) return;
     if (!_userPicked) {
       if (hit == null) {
@@ -2101,6 +2588,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     await _playSource(src, at: room != null && room.now > 5 ? Duration(milliseconds: (room.now * 1000).round()) : _resumeAt);
     if (!mounted || id != _loadId) return true;
     _watchShared(url, id);
+    _openedLoadId = id;
     if (subs == null) {
       _fetchAddonSubs(id);
       _useAnimeExtras(src, id);
@@ -2230,7 +2718,9 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     _addonSubtitles(_ep).then((l) {
       if (!mounted || id != _loadId || l.isEmpty) return;
       _addonSubs = l;
-      if (_sources.isNotEmpty && _source < _sources.length) _useAnimeExtras(_sources[_source], id);
+      if (_openedLoadId == id && !_loadingSources && _sources.isNotEmpty && _source < _sources.length) {
+        _useAnimeExtras(_sources[_source], id);
+      }
     });
     _fetchSiteSubs(id);
   }
@@ -2410,6 +2900,8 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
       }
     }
     if (!AppSettings.autoSubtitles.value || _subsChosen || _follower || id != _loadId) return;
+    final subPref = _activeSubPref;
+    if (subPref.isNotEmpty && parseSubtitlePref(subPref).provider != 'Built in') return;
     if (_activeSubTrack?.provider == 'Built in') return;
     final mine = sub.inLanguage(_builtIn, sub.preferredLang());
     final pick = mine.where((t) => !t.release.contains('Forced')).firstOrNull ?? mine.firstOrNull;
@@ -2712,6 +3204,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     });
     await _playSource(src, at: _resumeAt);
     if (!mounted || id != _loadId) return;
+    _openedLoadId = id;
     if (widget.anime != null) {
       // the anime servers' subtitles (MegaPlay, ReCloud…) and your addons', together
       _fetchAddonSubs(id);
@@ -2907,6 +3400,52 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
 
   bool get _films => widget.server == null && _pick == null && widget.anime == null;
 
+  String get _activeSubPref => widget.anime != null
+      ? AppSettings.animeCaptionProvider.value
+      : (_films ? AppSettings.filmSubtitleSource.value : '');
+
+  String? get _preferredAudioLang => widget.anime != null
+      ? AppSettings.animeAudio.value
+      : (_films && AppSettings.filmAudio.value.isNotEmpty ? AppSettings.filmAudio.value : null);
+
+  Future<void> _pickFilmSource(String sourceId) async {
+    final session = _session;
+    if (session == null || sourceId.isEmpty) return;
+    final s = session.sources.where((x) => x.source.id == sourceId).firstOrNull;
+    if (s == null) return;
+    final id = _loadId;
+    _userPicked = true;
+    _startTimer?.cancel();
+    await session.scrape(s);
+    if (!mounted || id != _loadId) return;
+    final wantAudio = AppSettings.filmAudio.value.toLowerCase();
+    final links = [
+      if (wantAudio.isNotEmpty)
+        ...s.links.where((l) => l.state != FilmState.dead && (l.audio?.toLowerCase() == wantAudio || audioLabel(l.audio ?? '').toLowerCase() == wantAudio)),
+      ...s.links.where((l) => l.state != FilmState.dead && (!s.isMovy || l.audio == null)),
+      ...s.links.where((l) => l.state != FilmState.dead),
+    ];
+    final seen = <FilmLink>{};
+    var tried = 0;
+    for (final l in links) {
+      if (!seen.add(l)) continue;
+      if (!s.isMovy && tried++ >= 3) break;
+      final src = await session.open(l);
+      if (!mounted || id != _loadId) return;
+      if (src != null) {
+        await _playLink(l);
+        return;
+      }
+    }
+    if (mounted && id == _loadId) {
+      showToast(
+        context,
+        Text("${s.source.name} doesn't have this one", style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+        icon: Icons.error_outline_rounded,
+      );
+    }
+  }
+
   /// The other languages the source that's playing has, each on a link of its own (VidBolt can
   /// have twenty): one row per language, on the first of its links that hasn't failed. Movy's
   /// dubbed servers have their own rows.
@@ -2940,32 +3479,63 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     return null;
   }
 
-  /// Anime: the anime servers in order, each with a 2.5 s head start, as for films. The dub
-  /// first when that's what was last picked (falling back to the original when there's none),
-  /// otherwise the original only. Subtitles and skip times come with whichever stream plays.
+  final _resolvingAnime = <String, Future<StreamSource?>>{};
+  final _deadAnimeServers = <String>{}; // anime servers whose stream failed to play on this episode
+  String? _wantedAnimeServer;
+  int _openedLoadId = -1; // _loadId whose video stream has been opened in mpv
+
+  /// Anime: tries the pinned preferred server first, then servers matching the preferred audio
+  /// language, then original audio as fallback. Pre-fetches the preferred subtitle server in
+  /// parallel when it differs from the pinned video server.
   Future<void> _loadAnime(int id) async {
     _fetchAddonSubs(id);
     final all = animeServersFor(widget.anime!.anime);
-    final want = AppSettings.animeAudio.value;
-    final dub = want.isNotEmpty && all.any((s) => s.audio == want);
-    final order = [...all.where((s) => dub ? s.audio == want : s.audio == null), if (dub) ...all.where((s) => s.audio == null)];
-    final first = Completer<StreamSource?>();
-    final asked = <Future<void>>[];
-    for (final server in order) {
-      if (first.isCompleted || !mounted || id != _loadId || _userPicked) break;
-      final f = _resolveAnime(server, id).then((s) {
-        if (s != null && !first.isCompleted) first.complete(s);
-      });
-      asked.add(f);
-      await Future.any([f, Future<void>.delayed(const Duration(milliseconds: 2500))]);
+    final order = animeServerOrder(
+      all,
+      preferredServer: AppSettings.animePreferredServer.value,
+      audioLang: AppSettings.animeAudio.value,
+    );
+
+    final subPref = AppSettings.animeCaptionProvider.value;
+    if (AppSettings.autoSubtitles.value && subPref.isNotEmpty) {
+      final prefSubProv = parseSubtitlePref(subPref).provider;
+      final prefSubSrv = all.where((s) => s.subtitles && s.name == prefSubProv).firstOrNull;
+      if (prefSubSrv != null && prefSubSrv != order.pinned) {
+        unawaited(_resolveAnime(prefSubSrv, id));
+      }
     }
-    if (!first.isCompleted) {
-      unawaited(Future.wait(asked).then((_) {
-        if (!first.isCompleted) first.complete(null);
-      }));
+
+    StreamSource? found;
+    if (order.pinned != null) {
+      found = await _resolveAnime(order.pinned!, id);
+      if (!mounted || id != _loadId || _userPicked) return;
     }
-    final found = await first.future;
+
+    Future<StreamSource?> raceBatch(List<AnimeServer> batch) async {
+      if (batch.isEmpty) return null;
+      final first = Completer<StreamSource?>();
+      final asked = <Future<void>>[];
+      for (final server in batch) {
+        if (first.isCompleted || !mounted || id != _loadId || _userPicked) break;
+        final f = _resolveAnime(server, id).then((s) {
+          if (s != null && !first.isCompleted) first.complete(s);
+        });
+        asked.add(f);
+        await Future.any([f, Future<void>.delayed(const Duration(milliseconds: 2500))]);
+      }
+      if (!first.isCompleted) {
+        unawaited(Future.wait(asked).then((_) {
+          if (!first.isCompleted) first.complete(null);
+        }));
+      }
+      return first.future;
+    }
+
+    found ??= await raceBatch(order.primary);
     if (!mounted || id != _loadId || _userPicked) return;
+    found ??= await raceBatch(order.fallback);
+    if (!mounted || id != _loadId || _userPicked) return;
+
     if (found == null) {
       setState(() {
         _loadingSources = false;
@@ -2976,31 +3546,40 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     }
     setState(() {
       _loadingSources = false;
-      _source = _sources.indexOf(found);
+      _source = _sources.indexOf(found!);
     });
     await _playSource(found, at: _resumeAt);
+    if (!mounted || id != _loadId) return;
+    _openedLoadId = id;
     _useAnimeExtras(found, id);
   }
 
-  Future<StreamSource?> _resolveAnime(AnimeServer server, int id) async {
+  Future<StreamSource?> _resolveAnime(AnimeServer server, int id) {
     final have = _sources.where((s) => s.server == server.name).firstOrNull;
-    if (have != null) return have;
+    if (have != null) return Future.value(have);
+    final inflight = _resolvingAnime[server.name];
+    if (inflight != null) return inflight;
     setState(() => _serverState[server.name] = _Srv.loading);
-    final found = await server.fetch(widget.anime!.anime, _ep?.number ?? 1);
-    if (!mounted || id != _loadId) return null;
-    setState(() {
-      _serverState[server.name] = found == null ? _Srv.dead : _Srv.ready;
-      if (found != null) {
-        _sources.add(found.source);
-        _animeStreams[server.name] = found;
+    final fut = () async {
+      final found = await server.fetch(widget.anime!.anime, _ep?.number ?? 1);
+      _resolvingAnime.remove(server.name);
+      if (!mounted || id != _loadId) return null;
+      setState(() {
+        _serverState[server.name] = found == null ? _Srv.dead : _Srv.ready;
+        if (found != null) {
+          _sources.add(found.source);
+          _animeStreams[server.name] = found;
+        }
+      });
+      // a newly resolved source may carry subtitles the playing source doesn't — refresh the
+      // merged subtitle list once the playing source has actually been opened in mpv
+      if (found != null && found.subtitles.isNotEmpty && _openedLoadId == id && !_loadingSources && _source >= 0 && _source < _sources.length) {
+        _useAnimeExtras(_sources[_source], id);
       }
-    });
-    // a newly resolved source may carry subtitles the playing source doesn't — refresh the
-    // merged subtitle list so they show up immediately
-    if (found != null && found.subtitles.isNotEmpty && _source >= 0 && _source < _sources.length) {
-      _useAnimeExtras(_sources[_source], id);
-    }
-    return found?.source;
+      return found?.source;
+    }();
+    _resolvingAnime[server.name] = fut;
+    return fut;
   }
 
   int _subsSweep = -1; // the load whose subtitle servers were asked
@@ -3027,10 +3606,19 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
       _subsSweep = id;
       unawaited(_sweepSubtitles(id));
     }
-    // merge subtitles from all resolved sources, the playing source first; the same file once
+    // merge subtitles from all resolved sources: preferred subtitle provider first (so if two
+    // servers share the same subtitle URL, it keeps the preferred provider's tag), then the
+    // playing source, then the rest.
+    final prefSubProv = parseSubtitlePref(AppSettings.animeCaptionProvider.value).provider;
+    final orderedServers = <String>[
+      if (prefSubProv.isNotEmpty && _animeStreams.containsKey(prefSubProv)) prefSubProv,
+      if (src.server != prefSubProv) src.server,
+      for (final k in _animeStreams.keys)
+        if (k != prefSubProv && k != src.server) k,
+    ];
     final seen = <String>{};
     final all = <sub.SubtitleTrack>[];
-    for (final name in [src.server, ..._animeStreams.keys.where((k) => k != src.server)]) {
+    for (final name in orderedServers) {
       for (final t in _animeStreams[name]?.subtitles ?? const <sub.SubtitleTrack>[]) {
         if (seen.add(t.url)) all.add(t);
       }
@@ -3045,13 +3633,14 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     _loadSubtitles(id, all);
   }
 
-  Future<void> _pickAnime(AnimeServer server) async {
-    if (_serverState[server.name] == _Srv.loading) return;
+  Future<void> _pickAnime(AnimeServer server, {bool saveAudio = true}) async {
     final id = _loadId;
     _userPicked = true;
-    AppSettings.animeAudio.set(server.audio ?? ''); // the next episode starts in the same language
+    _wantedAnimeServer = server.name;
+    if (saveAudio) AppSettings.animeAudio.set(server.audio ?? ''); // the next episode starts in the same language
     final found = await _resolveAnime(server, id);
-    if (!mounted || id != _loadId) return;
+    if (!mounted || id != _loadId || _wantedAnimeServer != server.name) return;
+    _wantedAnimeServer = null;
     if (found == null) {
       showToast(
         context,
@@ -3068,6 +3657,8 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
         _source = i;
       });
       await _playSource(found, at: _resumeAt);
+      if (!mounted || id != _loadId) return;
+      _openedLoadId = id;
       _useAnimeExtras(found, id);
     } else {
       _pickSource(i);
@@ -3075,10 +3666,10 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
   }
 
   /// A server picked from the Sources list or a dubbed audio row, by name.
-  void _pickNamed(String name) {
+  void _pickNamed(String name, {bool saveAudio = true}) {
     if (widget.anime != null) {
       final s = animeServers.where((x) => x.name == name).firstOrNull;
-      if (s != null) _pickAnime(s);
+      if (s != null) _pickAnime(s, saveAudio: saveAudio);
     } else {
       final l = _session?.links.where((x) => x.source.scraper == null && x.name == name).firstOrNull;
       if (l != null) _tapLink(l);
@@ -3102,6 +3693,26 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     });
     _poke();
     _nextPressed = true;
+    _loadAndPlay();
+    _partyReport(position: Duration.zero);
+  }
+
+  void _animePrev() {
+    final t = widget.anime!, ep = _ep;
+    final n = (ep?.number ?? 1) - 1;
+    if (ep == null || n < 1) {
+      showToast(context, const Text("That's the first episode", style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)), icon: Icons.check_rounded);
+      return;
+    }
+    _saveProgress();
+    _switch('Loading E$n', () {
+      _ep = PlayerEpisode(season: 0, number: n, name: t.names[n]);
+      _upNext = null;
+      _episodes = false;
+      _subOffset = 0;
+    });
+    _poke();
+    _nextPressed = false;
     _loadAndPlay();
     _partyReport(position: Duration.zero);
   }
@@ -3152,6 +3763,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
   }
 
   int _subsPicked = -1; // the load whose subtitle was picked automatically
+  int _subsPickedRank = 99; // preference match rank of the auto-picked subtitle (lower = better)
 
   void _loadSubtitles(int id, List<sub.SubtitleTrack> tracks) {
     try {
@@ -3160,21 +3772,33 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
         _subtitleTracks = _withStreamSubs(tracks);
         _subsLoading = false;
       });
-      // with Auto-enable subtitles on, the first track in the Settings language (none in it: off)
+      final subPref = _activeSubPref;
       if (_follower && !_ownSubs) {
         _partyFollow(); // the host's subtitle, not ours
       } else if (_restoreSub != null && !_subsChosen) {
         _resumeSubtitle(id);
-      } else if (AppSettings.autoSubtitles.value && !_subsChosen && _subsPicked != id && _activeSubTrack?.provider != 'Built in') {
-        // once per episode: later refreshes (anime servers adding their tracks) keep what's on,
-        // or off
-        final mine = sub.inLanguage(_subtitleTracks, sub.preferredLang());
-        final pick = mine.where((t) => !t.translated).firstOrNull ?? mine.firstOrNull;
-        if (pick != null) {
-          _subsPicked = id;
-          unawaited(_autoSubtitle(id, mine));
-        } else if (_activeSubTrack == null && _subtitle != 'Off') {
-          setState(() => _subtitle = 'Off'); // the CC button stops claiming captions are on
+      } else if (AppSettings.autoSubtitles.value && !_subsChosen && (subPref.isNotEmpty || _activeSubTrack?.provider != 'Built in')) {
+        final mine = sub.inLanguage(_subtitleTracks, sub.preferredLang())
+            .where((t) => !_subFailed.contains(t.url))
+            .toList();
+        final best = bestSubtitleForPref(mine, subPref);
+        final curRank = _subsPicked == id ? _subsPickedRank : 99;
+        final wantRepick = subPref.isNotEmpty && best != null && best.rank < curRank;
+        if (_subsPicked != id || wantRepick) {
+          final pick = best?.track
+              ?? mine.where((t) => !t.translated).firstOrNull
+              ?? mine.firstOrNull;
+          if (pick != null) {
+            final rank = best != null && identical(pick, best.track) ? best.rank : 99;
+            _subsPicked = id;
+            _subsPickedRank = rank;
+            final ordered = best != null
+                ? [best.track, ...mine.where((t) => !identical(t, best.track))]
+                : mine;
+            unawaited(_autoSubtitle(id, ordered, keepOrder: best != null));
+          } else if (_activeSubTrack == null && _subtitle != 'Off') {
+            setState(() => _subtitle = 'Off');
+          }
         }
       }
     } catch (_) {}
@@ -3185,9 +3809,9 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
   /// is picked (by you, or by a newer load). It used to try the first only, and one link that
   /// failed left a film with no subtitles while others in your language were in the list (which
   /// file comes first changes with which sites answered in time).
-  Future<void> _autoSubtitle(int id, List<sub.SubtitleTrack> mine) async {
+  Future<void> _autoSubtitle(int id, List<sub.SubtitleTrack> mine, {bool keepOrder = false}) async {
     final real = mine.where((t) => !t.translated).toList();
-    final order = real.isNotEmpty ? real : mine.take(1).toList();
+    final order = keepOrder ? mine : (real.isNotEmpty ? real : mine.take(1).toList());
     sub.SubtitleTrack? first;
     var tried = 0;
     for (final t in order) {
@@ -3262,7 +3886,16 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     }
     if (_isBuiltIn(url)) return; // waits for the file's own tracks (_pickBuiltIn)
     _restoreSub = null;
-    final listed = _subtitleTracks.where((t) => t.url == url || (t.provider == r['provider'] && t.id == r['id'])).firstOrNull;
+    final savedRel = subtitleReleaseOf('${r['release'] ?? ''}', '${r['language'] ?? ''}').toLowerCase();
+    final savedLang = '${r['lang'] ?? ''}'.split('-').first;
+    // Prefer a freshly fetched track from the current episode over a saved URL (signed anime
+    // subtitle URLs expire between sessions).
+    final listed = _subtitleTracks.where((t) =>
+        t.url == url ||
+        (t.provider == r['provider'] && t.id == r['id']) ||
+        (t.provider == r['provider'] &&
+            (savedLang.isEmpty || savedLang == 'und' || t.lang.split('-').first == savedLang) &&
+            subtitleTrackRelease(t).toLowerCase() == savedRel)).firstOrNull;
     final track = listed ??
         sub.SubtitleTrack(
           id: '${r['id'] ?? url}',
@@ -3275,7 +3908,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
           translated: r['translated'] == true,
         );
     _subsChosen = true;
-    await _setSubtitleTrack(track);
+    await _setSubtitleTrack(track, quiet: _subtitleTracks.isNotEmpty);
     if (!mounted || id != _loadId || _activeSubTrack != null) return;
     // gone from where it came from: Settings' default, at no delay
     _subsChosen = false;
@@ -3348,6 +3981,10 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
           '${cues.isEmpty ? '' : ' from ${cues.first.start.toStringAsFixed(1)}s to ${cues.last.end.toStringAsFixed(1)}s'}, starts "${SubLog.clip(content, 50)}"');
       if (cues.isEmpty) SubLog.line('  WARNING: no lines could be read from it');
       final path = await _writeSub(track, content);
+      if (seq != _subSeq || !mounted) {
+        SubLog.line('  dropped after write: another subtitle was picked meanwhile');
+        return false;
+      }
       _subPath = path;
       _subRetried = null;
       final mpv = _player;
@@ -3357,9 +3994,15 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
         SubLog.line('  handed to ${_tvPlayer ? "the TV's player" : 'Media3'}: ${path.split(Platform.pathSeparator).last}');
       } else {
         await mpv.setProperty('sub-files', path);
-        await mpv.command(['sub-add', path, 'select', track.language, track.lang]);
-        SubLog.line('  handed to mpv: ${path.split(Platform.pathSeparator).last}');
-        await _dropOtherSubs(path);
+        try {
+          await mpv.command(['sub-add', path, 'select', track.language, track.lang]);
+          SubLog.line('  handed to mpv: ${path.split(Platform.pathSeparator).last}');
+          await _dropOtherSubs(path);
+        } catch (e) {
+          // If mpv is still opening or reopening the stream, sub-files is already set and
+          // _checkSubs on fileLoaded/tracks will attach it as soon as the stream loads.
+          SubLog.line('  sub-add deferred ($e): will attach on fileLoaded');
+        }
       }
       if (mounted) setState(() { _activeSubTrack = track; _subtitle = track.language; _cues = cues; });
       _autoSyncStart();
@@ -4033,12 +4676,58 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     _poke();
   }
 
+  /// Moves on to the next anime server matching the user's audio preference when an auto-loaded
+  /// anime stream fails to play or stalls before starting.
+  Future<bool> _moveOnAnime(StreamSource src, int seq, int id) async {
+    if (widget.anime == null || _pick != null || _session != null) return false;
+    if (!mounted || _userPicked || seq != _openSeq || id != _loadId) return false;
+    _deadAnimeServers.add(src.server);
+    setState(() {
+      _serverState[src.server] = _Srv.dead;
+      _error = null;
+      _failure = null;
+      _loadingSources = true;
+      _loadNote = "${src.server} didn't play. Trying the next…";
+    });
+    final remaining = animeServersFor(widget.anime!.anime)
+        .where((s) => !_deadAnimeServers.contains(s.name))
+        .toList();
+    final order = animeServerOrder(
+      remaining,
+      preferredServer: '',
+      audioLang: AppSettings.animeAudio.value,
+    );
+    for (final server in [...order.primary, ...order.fallback]) {
+      if (!mounted || id != _loadId || seq != _openSeq || _userPicked) return true;
+      final next = await _resolveAnime(server, id);
+      if (!mounted || id != _loadId || seq != _openSeq || _userPicked) return true;
+      if (next == null) continue;
+      setState(() {
+        _loadingSources = false;
+        _loadNote = null;
+        _source = _sources.indexOf(next);
+      });
+      await _playSource(next, at: _resumeAt);
+      if (!mounted || id != _loadId) return true;
+      _openedLoadId = id;
+      _useAnimeExtras(next, id);
+      return true;
+    }
+    if (!mounted || id != _loadId) return true;
+    setState(() {
+      _loadingSources = false;
+      _loadNote = null;
+    });
+    return _userPicked || seq != _openSeq;
+  }
+
   /// Carries the search on past a link that was picked for you and will not play: an addon's
-  /// next best, or the next film source that answers. False when the link was your own pick or
-  /// there is nothing to move on to.
+  /// next best, an anime fallback server, or the next film source that answers. False when the
+  /// link was your own pick or there is nothing to move on to.
   Future<bool> _moveOn(StreamSource src, int seq, int id, {bool busy = false}) async {
     if (!mounted || _userPicked || seq != _openSeq || id != _loadId) return false;
     if (_pick != null) return _nextBest(id);
+    if (widget.anime != null && _session == null) return _moveOnAnime(src, seq, id);
     final session = _session, l = _playingLink;
     if (session == null || l == null || l.stream != src) return false;
     session.giveUp(l, wholeSource: busy);
@@ -4077,6 +4766,10 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
       final session = _session, l = _playingLink, id = _loadId;
       // the best source was a dead link (a torrent is still finding peers, so it's left be)
       if (mounted && _pick != null && _torrent == null && seq == _openSeq && _player.state.duration == Duration.zero && _nextBest(id)) return;
+      if (mounted && widget.anime != null && _pick == null && session == null && seq == _openSeq && !_userPicked && _player.state.duration == Duration.zero) {
+        await _moveOnAnime(src, seq, id);
+        return;
+      }
       if (!mounted || session == null || l == null || l.stream != src || seq != _openSeq || _userPicked || _player.state.duration > Duration.zero) {
         return;
       }
@@ -4337,6 +5030,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     // (tv_menus.dart): asked for by itself, it opens on the first of the three.
     if (tvMenus) tab ??= _Tab.quality;
     setState(() {
+      _brightnessOpen = false;
       if (_panel && (tab == null || tab == _tab)) {
         _panel = false;
       } else {
@@ -4421,7 +5115,14 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
       if (s.kind == SegmentKind.credits && !widget.media.isTv && !widget.embedded) _leave();
       return;
     }
-    _seek(end);
+    _peerSyncSend(
+      PeerSyncAction.skip,
+      position: end.inMilliseconds / 1000,
+      playing: _playing,
+      label: 'skipped ${s.kind.name}',
+    );
+    _seekTo(end);
+    _partyReport(position: end);
   }
 
   /// The next episode is offered in two places. Over the credits, as their skip button, unless
@@ -4487,6 +5188,28 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     }
   }
 
+  bool _loadingPrev = false;
+
+  Future<void> _playPrev() async {
+    if (_follower) return _hostOnly();
+    if (_loadingPrev) return;
+    if (widget.anime != null && _store == null) return _animePrev();
+    final store = _store, ep = _ep;
+    if (store == null || ep == null) return;
+    _loadingPrev = true;
+    try {
+      final prev = await store.before(ep).catchError((Object _) => null);
+      if (!mounted || _ep != ep) return;
+      if (prev == null) {
+        showToast(context, const Text("That's the first episode", style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)), icon: Icons.check_rounded);
+      } else {
+        _goTo(prev);
+      }
+    } finally {
+      _loadingPrev = false;
+    }
+  }
+
   void _back() {
     if (_sourcesOverlay) {
       setState(() => _sourcesOverlay = false); // back to the video, still playing
@@ -4549,6 +5272,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
                 key: ValueKey('${next.season}/${next.number}'),
                 label: episodeLabel(next.season, next.number),
                 auto: _upNextAtEnd,
+                countdown: Duration(seconds: AppSettings.autoNextSeconds.value.clamp(3, 60)),
                 onPlay: () => _goTo(next, next: true),
               ),
       ),
@@ -4998,7 +5722,13 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
       WatchParty.skipWaiting();
     }
     if (!_playing) AudioFocus.claim(this, _player.pause);
+    final willPlay = !_playing;
     _player.playOrPause();
+    _peerSyncSend(
+      willPlay ? PeerSyncAction.play : PeerSyncAction.pause,
+      position: _position.value.inMilliseconds / 1000,
+      playing: willPlay,
+    );
   }
 
   /// Double-click is worked out by hand: a GestureDetector onDoubleTap holds every click on the
@@ -5040,7 +5770,10 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
       _touchSide = side;
       _chromeBeforeTaps = _chrome;
     }
-    if (_sync || _episodes) {
+    if (_brightnessOpen) {
+      setState(() => _brightnessOpen = false);
+      _poke();
+    } else if (_sync || _episodes) {
       setState(() => _sync = _episodes = false);
     } else if (!_touch && _isDoubleTap()) {
       _toggleFullscreen();
@@ -5093,7 +5826,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     _hide?.cancel();
     if (!_chrome) setState(() => _chrome = true);
     _hide = Timer(const Duration(seconds: 4), () {
-      if (mounted && !_panel && !_sync && !_episodes && !_tileHeld) {
+      if (mounted && !_panel && !_sync && !_episodes && !_tileHeld && !_brightnessOpen) {
         setState(() => _chrome = false);
         _focusPicture(); // a control that is no longer shown must not keep focus
       }
@@ -5110,7 +5843,18 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
         if (!_notMpv && !pz.Upscaler.chosen(AppSettings.upscaler.value).isOff) pz.Upscaler.chosen(AppSettings.upscaler.value).label,
         if (_shape != PictureShape.fit) _shape.label,
         if (_zoom != 100) '$_zoom%',
+        if (AppSettings.videoBrightness.value != kDefaultVideoBrightness) 'Brightness ${AppSettings.videoBrightness.value}%',
         if (_sleepMinutes != null) 'Sleep',
+      ].join(' · '),
+    _Tab.defaults => [
+        if (widget.anime != null && AppSettings.animePreferredServer.value.isNotEmpty)
+          AppSettings.animePreferredServer.value
+        else if (_films && AppSettings.filmPreferredServer.value.isNotEmpty)
+          (_session?.sources.where((s) => s.source.id == AppSettings.filmPreferredServer.value).firstOrNull?.source.name ?? AppSettings.filmPreferredServer.value),
+        if (!AppSettings.autoSubtitles.value)
+          'Subs: Off'
+        else if (_activeSubPref.isNotEmpty)
+          'Subs: ${subtitlePrefLabel(_activeSubPref)}',
       ].join(' · '),
     _Tab.info => _report.value?.title ?? '',
   };
@@ -5161,6 +5905,10 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
       bindings: _typing
           ? {const SingleActivator(LogicalKeyboardKey.escape): _keys.requestFocus}
           : {
+        if (_pipOk) const SingleActivator(LogicalKeyboardKey.keyI, includeRepeats: false): _togglePip,
+        const SingleActivator(LogicalKeyboardKey.bracketLeft): () => _nudgeVideoBrightness(-kVideoBrightnessKeyStep),
+        const SingleActivator(LogicalKeyboardKey.bracketRight): () => _nudgeVideoBrightness(kVideoBrightnessKeyStep),
+        const SingleActivator(LogicalKeyboardKey.backslash, includeRepeats: false): () => _setVideoBrightness(kDefaultVideoBrightness, showHud: true),
         // Back: Escape, a remote's Back, a controller's B. Held, it is still one Back. (With
         // a D-pad on a room's tile, Back is the room's: the tile does nothing with it.)
         if (!(_tile && dpadNow)) ...{
@@ -5181,12 +5929,14 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
         const SingleActivator(LogicalKeyboardKey.mediaSkipForward): () => _seek(_position.value + Duration(seconds: AppSettings.seekSeconds.value)),
         const SingleActivator(LogicalKeyboardKey.mediaRewind): () => _seek(_position.value - Duration(seconds: AppSettings.seekSeconds.value)),
         const SingleActivator(LogicalKeyboardKey.mediaSkipBackward): () => _seek(_position.value - Duration(seconds: AppSettings.seekSeconds.value)),
+        const SingleActivator(LogicalKeyboardKey.mediaTrackPrevious, includeRepeats: false): _playPrev,
         const SingleActivator(LogicalKeyboardKey.mediaTrackNext, includeRepeats: false): _playNext,
         const SingleActivator(LogicalKeyboardKey.space): _togglePause,
         const SingleActivator(LogicalKeyboardKey.keyS): () => _openPanel(),
         const SingleActivator(LogicalKeyboardKey.keyC): () => _openPanel(_Tab.subtitles),
         const SingleActivator(LogicalKeyboardKey.keyF): _toggleFullscreen,
         const SingleActivator(LogicalKeyboardKey.keyE): _toggleEpisodes,
+        const SingleActivator(LogicalKeyboardKey.keyP): _playPrev,
         const SingleActivator(LogicalKeyboardKey.keyN): _playNext,
         const SingleActivator(LogicalKeyboardKey.keyM): _minimize,
         // With focus on the picture (the controls hidden, or a mouse in charge) the arrows
@@ -5239,6 +5989,8 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
                 // The player: mpv renders into a native surface behind Flutter; VyseVideo
                 // clears the pixels here so it shows through whatever the page paints below.
                 Positioned.fill(child: pz.VyseVideo(key: _videoKey, player: _player)),
+                if ((_notMpv || (!kIsWeb && Platform.isIOS)) && videoBrightnessOverlayTint(AppSettings.videoBrightness.value) != null)
+                  Positioned.fill(child: IgnorePointer(child: ColoredBox(color: videoBrightnessOverlayTint(AppSettings.videoBrightness.value)!))),
                 if (_veil) const Positioned.fill(child: ColoredBox(color: Colors.black)),
                 if (!_started)
                   Positioned.fill(child: RepaintBoundary(child: _Backdrop(media: widget.media))),
@@ -5307,6 +6059,79 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
                       videoHeight: _videoH,
                     ),
                   ),
+                // Netflix-style content warning shown briefly when playback starts.
+                if (!widget.mini && !pz.Pip.active.value)
+                  Positioned(
+                    top: top + (phone ? 58 : 70),
+                    left: side,
+                    child: ContentWarningOverlay(
+                      warning: _contentWarning,
+                      visible: _contentWarningVisible,
+                      compact: phone,
+                    ),
+                  ),
+                // Live Watch Together sync banner (waiting to load / starting together / buffering).
+                if (AppSettings.peerFriends.value && !widget.mini && !pz.Pip.active.value && _peerStatusBanner != null)
+                  Positioned(
+                    top: top + (phone ? 18 : 24),
+                    left: 0,
+                    right: 0,
+                    child: IgnorePointer(
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xDC0B0D14),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: VyseColors.accent.withValues(alpha: .55)),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: .5),
+                                blurRadius: 16,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 13,
+                                height: 13,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: VyseColors.accent),
+                              ),
+                              const SizedBox(width: 9),
+                              Text(
+                                _peerStatusBanner!,
+                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.white),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                // Right-edge hover Friends & Watch Together drawer (only when Private Friends plugin is enabled).
+                if (AppSettings.peerFriends.value && !widget.mini && !pz.Pip.active.value && !widget.embedded)
+                  Positioned(
+                    top: 0,
+                    bottom: 0,
+                    right: 0,
+                    child: FriendsEdgeDrawer(
+                      title: widget.media.title,
+                      episodeCode: _ep?.code,
+                      position: _position,
+                      compact: phone,
+                      touch: _touch,
+                      controlsVisible: _chromeUp,
+                      onAskFriend: _askFriendToWatch,
+                      onSyncNow: _forcePeerSyncNow,
+                      onLeaveSession: () {
+                        unawaited(PeerFriendsService.instance.leaveWatchSession());
+                        if (mounted) setState(() => _peerStatusBanner = null);
+                      },
+                    ),
+                  ),
                 // Top: back, and the room's and the lock's buttons.
                 _fade(
                   Align(
@@ -5322,6 +6147,17 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
                           _IconBtn(icon: Icons.keyboard_arrow_down_rounded, tooltip: 'Minimize: keep watching in a small window (M)', size: 28, onTap: _minimize),
                         const Spacer(),
                         if (widget.party) const _VoiceButtons(),
+                        _BrightnessBtn(
+                          percent: AppSettings.videoBrightness.value,
+                          open: _brightnessOpen,
+                          onTap: _toggleBrightnessPopover,
+                        ),
+                        if (_pipOk)
+                          _IconBtn(
+                            icon: Icons.picture_in_picture_alt_rounded,
+                            tooltip: _touch ? 'Picture-in-picture' : 'Picture-in-picture (I)',
+                            onTap: _togglePip,
+                          ),
                         if (_touch) _IconBtn(icon: Icons.lock_open_rounded, tooltip: 'Lock', onTap: () => _setLocked(true)),
                       ])),
                     ),
@@ -5383,6 +6219,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
                               onAudio: () => _openPanel(_Tab.audio),
                               onSettings: _openPanel,
                               onEpisodes: _store == null ? null : _toggleEpisodes,
+                              onPrev: _store == null && widget.anime == null ? null : _playPrev,
                               onNext: _store == null && widget.anime == null ? null : _playNext,
                               shapeLabel: _shape == PictureShape.fit ? null : _shape.label,
                               onShape: () {
@@ -5397,12 +6234,16 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
                               paused: !_playing,
                               subtitlesOn: _subtitle != 'Off',
                               onPause: _togglePause,
+                              onDefaults: (!_follower && _pick == null && widget.server == null && (widget.anime != null || _films))
+                                  ? () => _openPanel(_Tab.defaults)
+                                  : null,
                               onSubtitles: () => _openPanel(_Tab.subtitles),
                               onAudio: () => _openPanel(_Tab.audio),
                               onSources: () => _openPanel(_Tab.sources),
                               onSettings: _openPanel,
                               onInfo: () => _openPanel(_Tab.info),
                               onEpisodes: _store == null ? null : _toggleEpisodes,
+                              onPrev: _store == null && widget.anime == null ? null : _playPrev,
                               onNext: _store == null && widget.anime == null ? null : _playNext,
                             )
                           else
@@ -5427,6 +6268,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
                               onSources: () => _openPanel(_Tab.sources),
                               onSettings: _openPanel,
                               onEpisodes: _store == null ? null : _toggleEpisodes,
+                              onPrev: _store == null && widget.anime == null ? null : _playPrev,
                               onNext: _store == null && widget.anime == null ? null : _playNext,
                               onFullscreen: isDesktopNative ? _toggleFullscreen : null,
                             ),
@@ -5452,6 +6294,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
                         // (a TV's screens: any menu's contents, and what each has in use)
                         bodyOf: _pane,
                         value: _value,
+                        hideTabs: (_follower || _pick != null || widget.server != null || (widget.anime == null && !_films)) ? const {MenuTab.defaults} : const {},
                       ),
                     ),
                   ),
@@ -5598,6 +6441,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
                             episode: _upNext!,
                             auto: _upNextAtEnd,
                             compact: phone,
+                            countdown: Duration(seconds: AppSettings.autoNextSeconds.value.clamp(3, 60)),
                             onPlay: () {
                               final next = _upNext;
                               if (next != null) _goTo(next, next: true);
@@ -5630,10 +6474,28 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
+                if (_brightnessOpen && _chromeUp && !_locked)
+                  Positioned(
+                    top: top + (phone ? 58 : 66),
+                    right: side,
+                    child: VideoBrightnessPopover(
+                      percent: AppSettings.videoBrightness.value,
+                      onChanged: _setVideoBrightness,
+                      onClose: () {
+                        setState(() => _brightnessOpen = false);
+                        _poke();
+                      },
+                    ),
+                  ),
                 if (_hud != null)
                   Align(
                     alignment: const Alignment(0, -.55),
                     child: IgnorePointer(child: _SwipeHud(brightness: _hud == 'brightness', value: _hudValue, maxVolume: volumeTopOf(_player))),
+                  ),
+                if (_videoBrightnessHud && _hud == null)
+                  Align(
+                    alignment: const Alignment(0, -.55),
+                    child: IgnorePointer(child: VideoBrightnessHud(percent: AppSettings.videoBrightness.value)),
                   ),
                 // "Choose another source": the same sources list, over the video that keeps playing
                 if (_sourcesOverlay)
@@ -5719,6 +6581,228 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     );
   }
 
+  /// Sound settings shared between the native Audio tab and the Defaults tab's Sound dropdown.
+  List<Widget> _soundControls() => _tvPlayer
+      ? const []
+      : [
+          MenuStepper(
+            title: 'Audio sync',
+            detail: 'Fixes lip-sync · + plays the sound later',
+            label: _delayLabel,
+            changed: AppSettings.audioDelayMs.value != 0,
+            onMinus: () => _nudgeDelay(-50),
+            onPlus: () => _nudgeDelay(50),
+            onReset: () => AppSettings.audioDelayMs.set(0),
+          ),
+          MenuChoice<String>(
+            title: 'Channels',
+            detail: 'Stereo folds surround down for headphones and TV speakers',
+            // (Media3 has no 5.1 limit: it plays that choice as Original)
+            value: _media3 && AppSettings.audioChannels.value == 'surround51' ? 'original' : AppSettings.audioChannels.value,
+            options: [const ('original', 'Original'), if (!_media3) const ('surround51', '5.1'), const ('stereo', 'Stereo')],
+            onChanged: AppSettings.audioChannels.set,
+          ),
+          MenuToggle(
+            title: 'Volume levelling',
+            detail: 'Evens out quiet talk and loud action',
+            value: AppSettings.volumeLevelling.value,
+            onChanged: AppSettings.volumeLevelling.set,
+          ),
+          if (!Platform.isIOS)
+            MenuToggle(
+              title: 'Passthrough',
+              detail: 'Sends Dolby and DTS, Atmos too, untouched to a TV or receiver that takes them · not with levelling, stereo or other speeds',
+              value: AppSettings.audioPassthrough.value,
+              onChanged: AppSettings.audioPassthrough.set,
+            ),
+        ];
+
+  Widget _defaultsPane() {
+    final isAnime = widget.anime != null;
+    final playingSourceId = _playingLink?.source.id;
+    final servers = isAnime
+        ? [
+            for (final s in _servers)
+              if (_serverState[s.name] == _Srv.ready || _sources.any((x) => x.server == s.name))
+                (id: s.name, name: s.name, audio: s.audio, note: s.note),
+          ]
+        : [
+            for (final s in _session?.sources ?? const <FilmSourceState>[])
+              if (s.source.id == playingSourceId ||
+                  (!s.isMovy && s.state == FilmState.ready && s.links.any((l) => l.state != FilmState.dead)) ||
+                  (s.isMovy && s.links.any((l) => l.state == FilmState.ready)))
+                (id: s.source.id, name: s.source.name, audio: null as String?, note: s.source.note as String?),
+          ];
+    final currentServerId = isAnime
+        ? (_sources.isNotEmpty && _source < _sources.length ? _sources[_source].server : null)
+        : playingSourceId;
+    final serversLoading = isAnime
+        ? _serverState.values.any((s) => s == _Srv.loading)
+        : (_session?.sources.any((s) => s.state == FilmState.trying) ?? false);
+    final availableLanguages = <String>{
+      for (final t in _audioTracks)
+        if (t.language != null && t.language!.isNotEmpty && t.language != 'und') sub.languageName(t.language!),
+      if (!isAnime) ...[
+        for (final l in _linkLanguages)
+          if (!l.title.endsWith(' subtitles')) l.title,
+        for (final l in _session?.links ?? const <FilmLink>[])
+          if (l.state == FilmState.ready && l.audio != null) audioLabel(l.audio!),
+      ],
+    }.where((l) => !l.endsWith(' subtitles')).toList();
+
+    final savedServerLabel = isAnime
+        ? null
+        : _session?.sources.where((s) => s.source.id == AppSettings.filmPreferredServer.value).firstOrNull?.source.name;
+
+    return DefaultsPane(
+      isAnime: isAnime,
+      servers: servers,
+      savedServerLabel: savedServerLabel,
+      serversLoading: serversLoading,
+      serverSetting: isAnime ? AppSettings.animePreferredServer : AppSettings.filmPreferredServer,
+      audioSetting: isAnime ? AppSettings.animeAudio : AppSettings.filmAudio,
+      subtitleSetting: isAnime ? AppSettings.animeCaptionProvider : AppSettings.filmSubtitleSource,
+      currentServerId: currentServerId,
+      audioLanguages: availableLanguages,
+      audioTracks: [
+        for (final t in _audioTracks)
+          (
+            id: t.id,
+            title: _audioName(t),
+            detail: _audioInfo(t, single: _audioTracks.length == 1),
+            language: t.language,
+            current: t.id == _audioNow?.id,
+          ),
+      ],
+      soundControls: _soundControls(),
+      showAutoNext: widget.media.isTv || widget.anime != null,
+      showAutoPip: _pipOk && !kIsWeb && (Platform.isMacOS || Platform.isIOS || Platform.isAndroid),
+      showContentWarning: true,
+      subtitleTracks: [
+        for (final t in sub.inLanguage(_subtitleTracks, sub.preferredLang()))
+          if (t.provider != 'Built in') t,
+      ],
+      activeSubtitleId: _activeSubTrack?.id,
+      subtitlesLoading: _subsLoading,
+      onServerChanged: (id) {
+        if (id.isEmpty || !mounted) return;
+        _audioChosen = false;
+        if (isAnime) {
+          _pickNamed(id, saveAudio: false);
+        } else {
+          unawaited(_pickFilmSource(id));
+        }
+      },
+      onAudioChanged: (lang) {
+        if (!mounted) return;
+        if (isAnime) {
+          final isJapanese = lang == 'Japanese';
+          final audioPref = isJapanese ? '' : lang;
+          if (_audioTracks.length > 1) {
+            final embedded = _audioTracks.where((a) => matchesAudioLanguage(a.language, a.title, audioPref)).firstOrNull;
+            if (embedded != null) {
+              _audioChosen = false;
+              _audioAutoPickedOpenSeq = _openSeq;
+              if (embedded.id != _audioNow?.id) {
+                _switch('Switching to ${_audioName(embedded)}', () {});
+                _player.selectAudioTrack(embedded);
+              }
+              return;
+            }
+          }
+          final all = animeServersFor(widget.anime!.anime);
+          var preferred = AppSettings.animePreferredServer.value;
+          if (preferred.isNotEmpty) {
+            final currentPrefSrv = all.where((s) => s.name == preferred).firstOrNull;
+            final wantAudio = isJapanese ? null : lang;
+            if (currentPrefSrv != null && currentPrefSrv.audio != wantAudio) {
+              final sibling = siblingServerForAudio(all, preferred, audioPref);
+              AppSettings.animePreferredServer.set(sibling ?? '');
+              preferred = sibling ?? '';
+            }
+          }
+          final target = isJapanese
+              ? (preferred.isNotEmpty ? all.where((s) => s.audio == null && s.name == preferred).firstOrNull : null)
+                  ?? all.where((s) => s.audio == null).firstOrNull
+              : (preferred.isNotEmpty ? all.where((s) => s.audio == lang && s.name == preferred).firstOrNull : null)
+                  ?? all.where((s) => s.audio == lang).firstOrNull;
+          if (target != null) {
+            _audioChosen = false;
+            _pickAnime(target, saveAudio: false);
+          }
+          return;
+        }
+        // Regular shows & movies: switch embedded audio track live, or switch to a matching dubbed link.
+        if (lang == 'Original') return;
+        final embedded = _audioTracks.where((a) => matchesAudioLanguage(a.language, a.title, lang)).firstOrNull;
+        if (embedded != null) {
+          _audioChosen = false;
+          _audioAutoPickedOpenSeq = _openSeq;
+          if (embedded.id != _audioNow?.id) {
+            _switch('Switching to ${_audioName(embedded)}', () {});
+            _player.selectAudioTrack(embedded);
+          }
+          return;
+        }
+        final dubbedLink = _session?.links.where((l) =>
+            l.state != FilmState.dead &&
+            l.audio != null &&
+            audioLabel(l.audio!).toLowerCase() == lang.toLowerCase()).firstOrNull;
+        if (dubbedLink != null) unawaited(_tapLink(dubbedLink));
+      },
+      onAudioTrackSelected: (trackId) {
+        if (!mounted) return;
+        final t = _audioTracks.where((a) => a.id == trackId).firstOrNull;
+        if (t == null) return;
+        if (t.id != _audioNow?.id) {
+          _audioChosen = true;
+          _switch('Switching to ${_audioName(t)}', () {});
+          _player.selectAudioTrack(t);
+        }
+        String? detected;
+        if (t.language != null && t.language!.isNotEmpty && t.language != 'und') {
+          detected = sub.languageName(t.language!);
+        } else if (t.title != null && t.title!.isNotEmpty) {
+          final code = sub.exactLanguage(t.title!.split(RegExp(r'[\s(\[,-]')).first);
+          if (code != null) detected = sub.languageName(code);
+        }
+        if (isAnime) {
+          if (matchesAudioLanguage(t.language, t.title, '')) {
+            AppSettings.animeAudio.set('');
+          } else if (detected != null) {
+            AppSettings.animeAudio.set(detected == 'Japanese' ? '' : detected);
+          }
+        } else if (detected != null) {
+          AppSettings.filmAudio.set(detected);
+        }
+      },
+      onSubtitleChanged: (track) {
+        if (!mounted) return;
+        if (track == null) {
+          _subsChosen = false;
+          _subsPicked = -1;
+          _subsPickedRank = 99;
+          _restoreSub = null;
+          _loadSubtitles(_loadId, _subtitleTracks);
+          return;
+        }
+        _subsChosen = false;
+        _subsPicked = _loadId;
+        _subsPickedRank = 0;
+        _restoreSub = null;
+        _setSubtitleTrack(track);
+      },
+      onSubtitlesOff: () {
+        if (!mounted) return;
+        _subsChosen = true;
+        _subsPicked = _loadId;
+        _subsPickedRank = 99;
+        _restoreSub = null;
+        _setSubtitleTrack(null);
+      },
+    );
+  }
+
   Widget _body(PanelFit fit) => _pane(_tab, fit);
 
   /// What [tab]'s menu holds.
@@ -5796,6 +6880,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
             current: t.id == _audioNow?.id,
             onTap: () {
               if (t.id == _audioNow?.id) return;
+              _audioChosen = true;
               _switch('Switching to ${_audioName(t)}', () {});
               _player.selectAudioTrack(t);
             },
@@ -5818,38 +6903,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
             MenuAudio(title: 'Japanese', detail: 'Original audio · switches to ${s.name}', onTap: () => _pickNamed(s.name)),
       ],
       // (none of it on an LG TV: the sound is the TV's own to decode or pass on, see _applySound)
-      sound: _tvPlayer ? const [] : [
-        MenuStepper(
-          title: 'Audio sync',
-          detail: 'Fixes lip-sync · + plays the sound later',
-          label: _delayLabel,
-          changed: AppSettings.audioDelayMs.value != 0,
-          onMinus: () => _nudgeDelay(-50),
-          onPlus: () => _nudgeDelay(50),
-          onReset: () => AppSettings.audioDelayMs.set(0),
-        ),
-        MenuChoice<String>(
-          title: 'Channels',
-          detail: 'Stereo folds surround down for headphones and TV speakers',
-          // (Media3 has no 5.1 limit: it plays that choice as Original)
-          value: _media3 && AppSettings.audioChannels.value == 'surround51' ? 'original' : AppSettings.audioChannels.value,
-          options: [const ('original', 'Original'), if (!_media3) const ('surround51', '5.1'), const ('stereo', 'Stereo')],
-          onChanged: AppSettings.audioChannels.set,
-        ),
-        MenuToggle(
-          title: 'Volume levelling',
-          detail: 'Evens out quiet talk and loud action',
-          value: AppSettings.volumeLevelling.value,
-          onChanged: AppSettings.volumeLevelling.set,
-        ),
-        if (!Platform.isIOS)
-          MenuToggle(
-            title: 'Passthrough',
-            detail: 'Sends Dolby and DTS, Atmos too, untouched to a TV or receiver that takes them · not with levelling, stereo or other speeds',
-            value: AppSettings.audioPassthrough.value,
-            onChanged: AppSettings.audioPassthrough.set,
-          ),
-      ],
+      sound: _soundControls(),
     ),
     _Tab.subtitles => SubtitlesPane(
       fit: fit,
@@ -5879,6 +6933,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
         setState(() => _speed = s);
         _player.setRate(s);
         _partyReport();
+        _peerSyncSend(PeerSyncAction.speed, position: _position.value.inMilliseconds / 1000, playing: _playing, rate: s);
       },
     ),
     _Tab.more => MorePane(
@@ -5899,6 +6954,15 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
             onMinus: () => _setZoom(_zoom - 5),
             onPlus: () => _setZoom(_zoom + 5),
             onReset: () => _setZoom(100),
+          ),
+          MenuStepper(
+            title: 'Brightness',
+            detail: 'Brighten dark episodes and movies, or dim the picture (50%–200%)',
+            label: '${AppSettings.videoBrightness.value}%',
+            changed: AppSettings.videoBrightness.value != kDefaultVideoBrightness,
+            onMinus: () => _setVideoBrightness(AppSettings.videoBrightness.value - kVideoBrightnessStep),
+            onPlus: () => _setVideoBrightness(AppSettings.videoBrightness.value + kVideoBrightnessStep),
+            onReset: () => _setVideoBrightness(kDefaultVideoBrightness),
           ),
           // (ambient lighting and upscaling are mpv shaders: not offered on a Media3 player or
           // an LG TV's)
@@ -5988,6 +7052,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
         ]),
       ],
     ),
+    _Tab.defaults => _defaultsPane(),
     // (in the card it is reached from More, and goes back to it; a TV has a key for it)
     _Tab.info => InfoPane(report: _report, onRefresh: () => unawaited(_refreshReport()), onBack: tvMenus ? null : () => setState(() => _tab = _Tab.more)),
   };
@@ -6234,6 +7299,62 @@ class _IconBtn extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _BrightnessBtn extends StatelessWidget {
+  const _BrightnessBtn({required this.percent, required this.open, required this.onTap});
+  final int percent;
+  final bool open;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final value = clampVideoBrightness(percent);
+    final changed = value != kDefaultVideoBrightness;
+    return Pressable(
+      tooltip: 'Video brightness ([ / ])',
+      onTap: onTap,
+      builder: (context, hovered, pressed) => AnimatedScale(
+        scale: pressed ? .92 : (hovered ? 1.06 : 1),
+        duration: const Duration(milliseconds: 130),
+        child: Container(
+          height: 36,
+          padding: EdgeInsets.symmetric(horizontal: changed ? 10 : 8),
+          decoration: BoxDecoration(
+            color: open || changed
+                ? VyseColors.accent.withValues(alpha: open ? .26 : .18)
+                : (hovered ? Colors.white.withValues(alpha: .12) : Colors.transparent),
+            borderRadius: BorderRadius.circular(999),
+            border: open || changed
+                ? Border.all(color: VyseColors.accent.withValues(alpha: .55))
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                videoBrightnessIcon(value),
+                size: 21,
+                color: open || changed ? VyseColors.accent : (hovered ? Colors.white : const Color(0xFFE8E9F0)),
+              ),
+              if (changed) ...[
+                const SizedBox(width: 5),
+                Text(
+                  '$value%',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: VyseColors.accent,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// "Skip intro" and friends: a glass pill with a thin line showing how far through the part
@@ -6713,9 +7834,10 @@ class _MiniWindowState extends State<_MiniWindow> {
 /// itself after [upNextWait] with autoplay on, like the full-size card (the ring round its icon
 /// is the wait).
 class _MiniNext extends StatefulWidget {
-  const _MiniNext({super.key, required this.label, required this.auto, required this.onPlay});
+  const _MiniNext({super.key, required this.label, required this.auto, required this.onPlay, this.countdown = upNextWait});
   final String label;
   final bool auto;
+  final Duration countdown;
   final VoidCallback onPlay;
 
   @override
@@ -6724,7 +7846,7 @@ class _MiniNext extends StatefulWidget {
 
 class _MiniNextState extends State<_MiniNext> with SingleTickerProviderStateMixin {
   // a clock, not a flourish: it keeps its length where animations are cut short (core/lean.dart)
-  late final _timer = AnimationController(vsync: this, duration: upNextWait, animationBehavior: AnimationBehavior.preserve);
+  late final _timer = AnimationController(vsync: this, duration: widget.countdown, animationBehavior: AnimationBehavior.preserve);
 
   @override
   void initState() {
@@ -6738,6 +7860,7 @@ class _MiniNextState extends State<_MiniNext> with SingleTickerProviderStateMixi
   @override
   void didUpdateWidget(_MiniNext old) {
     super.didUpdateWidget(old);
+    if (widget.countdown != old.countdown) _timer.duration = widget.countdown;
     // (the episode ended while it was showing: the countdown starts now)
     if (widget.auto && !old.auto) _timer.forward(from: 0);
     if (!widget.auto && old.auto) _timer.reset();

@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../net.dart' show decodeJsonBytes;
 import '../sources/addons.dart' show Addons;
+import 'franchise.dart';
 import 'meta_addons.dart';
 import 'tmdb_key.dart';
 
@@ -213,8 +214,8 @@ class Tmdb {
     if (m.anime) throw UnsupportedError('${m.title} is an AniList title');
     final json = await _get('/${m.isTv ? 'tv' : 'movie'}/${m.id}', {
       'append_to_response': m.isTv
-          ? 'credits,videos,recommendations,similar,content_ratings'
-          : 'credits,videos,recommendations,similar,release_dates',
+          ? 'credits,videos,recommendations,similar,content_ratings,keywords'
+          : 'credits,videos,recommendations,similar,release_dates,keywords',
     });
     return MediaDetails.fromJson(m, json);
   }
@@ -348,6 +349,35 @@ class HomeFeed {
   // (an addon title's details are kept by MetaAddons, with the rest of what its addons said)
   Future<MediaDetails> details(Media m) => m.isAddon ? MetaAddons.details(m) : _memo('details/${m.key}', () => Tmdb.details(m));
 
+  final _franchises = <String, Future<Franchise?>>{};
+
+  /// Resolves the complete film franchise (sequels, reboots, crossovers in release order) for a
+  /// movie, sharing cached results across installments in the same collection.
+  Future<Franchise?> franchise(MediaDetails d) {
+    if (d.media.isTv || d.media.anime || d.media.isAddon || d.parts.isNotEmpty) {
+      return Future.value();
+    }
+    final colKey = d.collection != null ? 'collection/${d.collection!.id}' : null;
+    final key = colKey ?? d.media.key;
+    final hit = colKey != null ? _franchises[colKey] : _franchises[d.media.key];
+    if (hit != null) return hit;
+    final future = FranchiseResolver.resolve(d).then((result) {
+      if (result != null && colKey != null) {
+        final resolved = Future<Franchise?>.value(result);
+        for (final item in result.items) {
+          _franchises.putIfAbsent(item.key, () => resolved);
+        }
+      }
+      return result;
+    }).catchError((Object _) {
+      _franchises.remove(key);
+      if (colKey == null) _franchises.remove(d.media.key);
+      return null;
+    });
+    _franchises[key] = future;
+    return future;
+  }
+
   Future<List<Media>> because(Media m) => m.anime || m.isAddon ? Future.value(const []) : _memo(
       'rec${m.isTv}${m.id}', () => Tmdb.list('/${m.isTv ? 'tv' : 'movie'}/${m.id}/recommendations', tv: m.isTv));
 
@@ -454,6 +484,32 @@ class Video {
   }
 }
 
+class MediaCollection {
+  const MediaCollection(this.id, this.name, {this.posterPath, this.backdropPath});
+  final int id;
+  final String name;
+  final String? posterPath;
+  final String? backdropPath;
+
+  factory MediaCollection.fromJson(Map<String, dynamic> j) => MediaCollection(
+        j['id'] as int,
+        (j['name'] ?? '') as String,
+        posterPath: j['poster_path'] as String?,
+        backdropPath: j['backdrop_path'] as String?,
+      );
+}
+
+class MediaKeyword {
+  const MediaKeyword(this.id, this.name);
+  final int id;
+  final String name;
+
+  factory MediaKeyword.fromJson(Map<String, dynamic> j) => MediaKeyword(
+        j['id'] as int,
+        (j['name'] ?? '') as String,
+      );
+}
+
 class MediaDetails {
   const MediaDetails({
     required this.media,
@@ -478,7 +534,11 @@ class MediaDetails {
     this.seasons = const [],
     this.videos = const [],
     this.recommendations = const [],
+    this.similar = const [],
     this.parts = const [],
+    this.collection,
+    this.keywords = const [],
+    this.ratingDescriptors = const [],
   });
 
   final Media media;
@@ -505,10 +565,20 @@ class MediaDetails {
   final List<Season> seasons;
   final List<Video> videos;
   final List<Media> recommendations;
+  final List<Media> similar;
 
   /// A collection's films (from a metadata addon such as TMDB Collections), each a title of its
   /// own. Empty for a film or a show.
   final List<Media> parts;
+
+  /// TMDB movie collection metadata (`belongs_to_collection`), when present on a movie.
+  final MediaCollection? collection;
+
+  /// TMDB keywords, used for franchise crossover matching and content advisories.
+  final List<MediaKeyword> keywords;
+
+  /// Official TMDB rating descriptors from release_dates / content_ratings when available.
+  final List<String> ratingDescriptors;
 
   Video? get trailer => videos.firstOrNull;
 
@@ -524,21 +594,68 @@ class MediaDetails {
 
     List<Media> titles(Object? block) =>
         maps(obj(block)['results']).map((r) => Media.fromJson(r, tv: tv)).where((m) => m.posterPath != null).toList();
+    final sim = titles(j['similar']);
     var recs = titles(j['recommendations']);
-    if (recs.isEmpty) recs = titles(j['similar']);
+    if (recs.isEmpty) recs = sim;
+
+    final rawDate = ((tv ? j['first_air_date'] : j['release_date']) ?? '') as String;
+    final date = rawDate.isNotEmpty ? rawDate : base.date;
+    final year = date.length >= 4 ? date.substring(0, 4) : base.year;
+    final genreIds = base.genreIds.isNotEmpty
+        ? base.genreIds
+        : maps(j['genres']).map((g) => g['id'] as int?).nonNulls.toList();
+    final colJson = j['belongs_to_collection'];
+    final collection = !tv && colJson is Map && colJson['id'] is int
+        ? MediaCollection.fromJson(colJson.cast<String, dynamic>())
+        : null;
+    final rawKeywords = tv ? obj(j['keywords'])['results'] : obj(j['keywords'])['keywords'];
+    final keywords = maps(rawKeywords)
+        .where((k) => k['id'] is int && (k['name'] as String?)?.isNotEmpty == true)
+        .map(MediaKeyword.fromJson)
+        .toList();
 
     String? certification;
+    final descriptorSet = <String>{};
     if (tv) {
-      certification = maps(obj(j['content_ratings'])['results'])
-          .where((r) => r['iso_3166_1'] == 'US')
-          .map((r) => r['rating'] as String?)
+      final ratings = maps(obj(j['content_ratings'])['results']);
+      String? pickRating(String country) => ratings
+          .where((r) => r['iso_3166_1'] == country)
+          .map((r) => ((r['rating'] ?? '') as String).trim())
+          .where((s) => s.isNotEmpty)
           .firstOrNull;
+      for (final cc in const ['US', 'GB', 'AU', 'CA', 'DE', 'NL']) {
+        certification = pickRating(cc);
+        if (certification != null) break;
+      }
+      for (final r in ratings) {
+        final ds = (r['descriptors'] as List?) ?? const [];
+        for (final item in ds) {
+          final s = '$item'.trim();
+          if (s.isNotEmpty) descriptorSet.add(s);
+        }
+      }
     } else {
-      final us = maps(obj(j['release_dates'])['results']).where((r) => r['iso_3166_1'] == 'US').firstOrNull;
-      certification = maps(us?['release_dates'])
-          .map((d) => (d['certification'] ?? '') as String)
-          .where((c) => c.isNotEmpty)
-          .firstOrNull;
+      final regions = maps(obj(j['release_dates'])['results']);
+      String? pickCert(String country) {
+        final match = regions.where((r) => r['iso_3166_1'] == country).firstOrNull;
+        return maps(match?['release_dates'])
+            .map((d) => ((d['certification'] ?? '') as String).trim())
+            .where((c) => c.isNotEmpty)
+            .firstOrNull;
+      }
+      for (final cc in const ['US', 'GB', 'AU', 'CA', 'DE', 'NL']) {
+        certification = pickCert(cc);
+        if (certification != null) break;
+      }
+      for (final region in regions) {
+        for (final rel in maps(region['release_dates'])) {
+          final ds = (rel['descriptors'] as List?) ?? const [];
+          for (final item in ds) {
+            final s = '$item'.trim();
+            if (s.isNotEmpty) descriptorSet.add(s);
+          }
+        }
+      }
     }
 
     final runtime = tv
@@ -565,13 +682,16 @@ class MediaDetails {
         posterPath: (j['poster_path'] as String?) ?? base.posterPath,
         backdropPath: (j['backdrop_path'] as String?) ?? base.backdropPath,
         rating: (j['vote_average'] as num?)?.toDouble() ?? base.rating,
-        year: base.year,
-        genreIds: base.genreIds,
+        year: year,
+        genreIds: genreIds,
+        popularity: (j['popularity'] as num?)?.toDouble() ?? base.popularity,
+        voteCount: (j['vote_count'] as num?)?.toInt() ?? base.voteCount,
+        date: date,
       ),
       runtime: runtime == 0 ? null : runtime,
       genres: names(j['genres']),
       status: j['status'] as String?,
-      released: DateTime.tryParse(((tv ? j['first_air_date'] : j['release_date']) ?? '') as String),
+      released: DateTime.tryParse(rawDate),
       tagline: (j['tagline'] as String?)?.trim().isEmpty == true ? null : j['tagline'] as String?,
       certification: certification,
       directors: tv
@@ -596,6 +716,10 @@ class MediaDetails {
       seasons: maps(j['seasons']).where((s) => (s['season_number'] as int? ?? 0) > 0).map(Season.fromJson).toList(),
       videos: videos.take(12).toList(),
       recommendations: recs,
+      similar: sim,
+      collection: collection,
+      keywords: keywords,
+      ratingDescriptors: descriptorSet.toList(),
     );
   }
 }

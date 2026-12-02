@@ -373,6 +373,10 @@ abstract class Player {
   /// no-op here and zoom via the `video-zoom` property.
   Future<void> setVideoZoom(double scale);
 
+  /// Apply video brightness (50%–200%, 100% = normal) to the native display layer on macOS.
+  /// Other mpv backends use mpv's native `brightness` and `gamma` properties.
+  Future<void> setVideoBrightness(double percent);
+
   /// Aggregated native playback stats (codecs, dimensions, dropped frames…).
   ///
   /// Returns an empty map on backends without native stats aggregation;

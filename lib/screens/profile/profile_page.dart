@@ -1801,6 +1801,25 @@ class _PlaybackTab extends StatelessWidget {
             trailing: _Toggle(AppSettings.p2pStreaming),
           ),
           _Row(title: 'Auto next episode', subtitle: 'Play the next episode when one ends', trailing: _Toggle(AppSettings.autoNext)),
+          ValueListenableBuilder(
+            valueListenable: AppSettings.autoNext,
+            builder: (context, enabled, _) => !enabled
+                ? const SizedBox.shrink()
+                : ValueListenableBuilder(
+                    valueListenable: AppSettings.autoNextSeconds,
+                    builder: (context, s, _) => _Row(
+                      title: 'Auto next countdown',
+                      subtitle: 'Wait ${s}s before playing the next episode',
+                      below: _Segmented<int>(
+                        setting: AppSettings.autoNextSeconds,
+                        options: const [5, 10, 15, 20, 30, 60],
+                        label: (v) => '${v}s',
+                      ),
+                    ),
+                  ),
+          ),
+          _Row(title: 'Content warning', subtitle: 'Show Netflix-style advisory (violence, profanity, nudity, alcohol/drugs) when playback starts', trailing: _Toggle(AppSettings.contentWarning)),
+          _Row(title: 'Game controller', subtitle: 'Navigate with Xbox, PlayStation, or other controllers (A/✕ Select · B/○ Back · LB/RB Episodes · LT/RT Seek · Start Play/Pause)', trailing: _Toggle(AppSettings.gameController)),
           _Row(title: 'Auto-enable subtitles', subtitle: 'Turn on captions in your language when a video starts', trailing: _Toggle(AppSettings.autoSubtitles)),
           ValueListenableBuilder(
             valueListenable: AppSettings.seekSeconds,
@@ -2928,13 +2947,13 @@ class _AboutTab extends StatelessWidget {
                 ),
               ),
               _Row(
-                title: 'Updates',
+                title: 'VyseTV updates',
                 subtitle: switch (up.stage) {
                   UpdateStage.checking => 'Checking…',
                   UpdateStage.failed => up.error ?? "Couldn't check for updates.",
                   _ when newer != null => 'Version ${newer.version} is ready',
-                  UpdateStage.upToDate => "You're on the newest version",
-                  _ => 'Not checked yet',
+                  UpdateStage.upToDate => "You're on the newest VyseTV version",
+                  _ => 'Checks official VyseTV releases',
                 },
                 trailing: _SmallButton(
                   label: newer != null ? 'Update' : 'Check now',
@@ -2943,16 +2962,60 @@ class _AboutTab extends StatelessWidget {
                   onTap: () async {
                     if (up.busy) return;
                     if (up.newer == null) await up.check();
-                    if (up.newer != null && context.mounted) await showUpdateDialog(context);
+                    if (up.newer != null && context.mounted) await showUpdateDialog(context, updater: up);
                   },
                 ),
               ),
               _Row(
                 title: 'Check automatically',
-                subtitle: 'Looks for a new version when VyseTV starts, and tells you',
+                subtitle: 'Looks for VyseTV and plugin updates when the app starts, and tells you',
                 trailing: _Toggle(AppSettings.updateAuto),
               ),
               const _Row(title: 'Movies, Music, Manga, Audiobooks and Live TV', subtitle: 'Everything you watch, read and listen to in one place.'),
+            ],
+          );
+        },
+      ),
+      ListenableBuilder(
+        listenable: Updater.plugins,
+        builder: (context, _) {
+          final up = Updater.plugins;
+          final newer = up.newer;
+          return _Section(
+            title: "David's Plugins (GitHub)",
+            children: [
+              _Row(
+                title: 'Plugin version',
+                trailing: Text(
+                  up.current.isEmpty ? '…' : up.current,
+                  style: TextStyle(fontWeight: FontWeight.w700, color: VyseColors.textDim),
+                ),
+              ),
+              _Row(
+                title: 'Plugin updates',
+                subtitle: switch (up.stage) {
+                  UpdateStage.checking => 'Checking 2wnontop/davids-vysetv-plugins…',
+                  UpdateStage.failed => up.error ?? "Couldn't check for plugin updates.",
+                  _ when newer != null => 'Plugin update ${newer.version} is ready',
+                  UpdateStage.upToDate => "You're on the newest plugin version",
+                  _ => 'Checks 2wnontop/davids-vysetv-plugins on GitHub',
+                },
+                trailing: _SmallButton(
+                  label: newer != null ? 'Update' : 'Check now',
+                  icon: newer != null ? Icons.system_update_alt_rounded : Icons.refresh_rounded,
+                  primary: newer != null,
+                  onTap: () async {
+                    if (up.busy) return;
+                    if (up.newer == null) await up.check();
+                    if (up.newer != null && context.mounted) await showUpdateDialog(context, updater: up);
+                  },
+                ),
+              ),
+              _Row(
+                title: 'Private Friends & Watch Together',
+                subtitle: 'Temporary community party chat & synced watching when not using official Party. Turn off to restore the original Party tab.',
+                trailing: _Toggle(AppSettings.peerFriends),
+              ),
             ],
           );
         },

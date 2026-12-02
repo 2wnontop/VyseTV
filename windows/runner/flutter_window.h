@@ -42,9 +42,20 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> process_channel_;
   // Installed font families, for Settings > Subtitles (libass finds them by name).
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> fonts_channel_;
+  // "vyse/gamepad": Xbox (XInput) and PlayStation/HID (winmm) controller bridge.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> gamepad_channel_;
+  HMODULE xinput_dll_ = nullptr;
+  HMODULE winmm_dll_ = nullptr;
+  uint32_t gamepad_mask_ = 0;
+  double gamepad_stick_x_ = 0.0;
+  double gamepad_stick_y_ = 0.0;
+  bool gamepad_connected_ = false;
+  std::string gamepad_name_;
   HANDLE kill_job_ = nullptr;
   HICON badge_icon_ = nullptr;
   void SetBadge(const std::vector<uint8_t>* rgba, int width, int height, const std::wstring& label);
+  void PollGamepad();
+  void ResetGamepad();
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

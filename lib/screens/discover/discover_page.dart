@@ -961,6 +961,24 @@ class _FiltersButton extends StatelessWidget {
       );
 }
 
+const _genreOrColor = Color(0xFFF5C451);
+const _genreAndColor = Color(0xFF4ADE80);
+const _genreNotColor = Color(0xFFF87171);
+
+Color _genreTone(GenreFilterMode mode) => switch (mode) {
+      GenreFilterMode.or => _genreOrColor,
+      GenreFilterMode.and => _genreAndColor,
+      GenreFilterMode.not => _genreNotColor,
+      GenreFilterMode.off => VyseColors.accent,
+    };
+
+IconData? _genreIcon(GenreFilterMode mode) => switch (mode) {
+      GenreFilterMode.or => Icons.check_rounded,
+      GenreFilterMode.and => Icons.add_rounded,
+      GenreFilterMode.not => Icons.remove_rounded,
+      GenreFilterMode.off => null,
+    };
+
 /// Removable pills for every active filter, so you always see (and can undo) what's narrowing the grid.
 class _ActiveFilters extends StatelessWidget {
   const _ActiveFilters({required this.query, required this.onChanged});
@@ -970,14 +988,16 @@ class _ActiveFilters extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final q = query;
-    final pills = <(String, DiscoverQuery)>[
-      for (final g in q.genres) (g, q.copyWith(genres: {...q.genres}..remove(g))),
-      if (q.hasYears) (_yearLabel(q.yearFrom, q.yearTo), q.copyWith(yearFrom: null, yearTo: null)),
-      if (q.upcoming) ('Incl. upcoming', q.copyWith(upcoming: false)),
-      if (q.hasRating) (_ratingLabel(q.minRating, q.maxRating), q.copyWith(minRating: 0, maxRating: 10)),
-      if (q.minVotes != null) ('${_short(q.minVotes!)}+ ratings', q.copyWith(minVotes: null)),
-      if (q.language != null) (languageName(q.language), q.copyWith(language: null)),
-      for (final p in q.providers) (_providerNames[p] ?? 'Provider', q.copyWith(providers: {...q.providers}..remove(p))),
+    final pills = <(String, String, Color?, IconData?, DiscoverQuery)>[
+      for (final g in q.genres) ('or:$g', g, _genreOrColor, Icons.check_rounded, q.removeGenre(g)),
+      for (final g in q.genresAnd) ('and:$g', g, _genreAndColor, Icons.add_rounded, q.removeGenre(g)),
+      for (final g in q.genresNot) ('not:$g', g, _genreNotColor, Icons.remove_rounded, q.removeGenre(g)),
+      if (q.hasYears) ('years', _yearLabel(q.yearFrom, q.yearTo), null, null, q.copyWith(yearFrom: null, yearTo: null)),
+      if (q.upcoming) ('upcoming', 'Incl. upcoming', null, null, q.copyWith(upcoming: false)),
+      if (q.hasRating) ('rating', _ratingLabel(q.minRating, q.maxRating), null, null, q.copyWith(minRating: 0, maxRating: 10)),
+      if (q.minVotes != null) ('votes', '${_short(q.minVotes!)}+ ratings', null, null, q.copyWith(minVotes: null)),
+      if (q.language != null) ('lang', languageName(q.language), null, null, q.copyWith(language: null)),
+      for (final p in q.providers) ('p:$p', _providerNames[p] ?? 'Provider', null, null, q.copyWith(providers: {...q.providers}..remove(p))),
     ];
 
     return AnimatedSize(
@@ -989,12 +1009,12 @@ class _ActiveFilters extends StatelessWidget {
           : Padding(
               padding: const EdgeInsets.only(top: 12),
               child: Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                for (final (label, next) in pills)
+                for (final (key, label, tint, icon, next) in pills)
                   FadeSlideIn(
-                    key: ValueKey(label),
+                    key: ValueKey(key),
                     offset: 0,
                     dx: -8,
-                    child: _RemovablePill(label: label, onRemove: () => onChanged(next)),
+                    child: _RemovablePill(label: label, tint: tint, icon: icon, onRemove: () => onChanged(next)),
                   ),
                 Pressable(
                   onTap: () => onChanged(q.cleared()),
@@ -1015,28 +1035,37 @@ class _ActiveFilters extends StatelessWidget {
 final _providerNames = <int, String>{};
 
 class _RemovablePill extends StatelessWidget {
-  const _RemovablePill({required this.label, required this.onRemove});
+  const _RemovablePill({required this.label, required this.onRemove, this.tint, this.icon});
   final String label;
   final VoidCallback onRemove;
+  final Color? tint;
+  final IconData? icon;
 
   @override
-  Widget build(BuildContext context) => Pressable(
-        onTap: onRemove,
-        builder: (context, hovered, _) => AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.fromLTRB(10, 5, 6, 5),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            color: VyseColors.accent.withValues(alpha: hovered ? .24 : .14),
-            border: Border.all(color: VyseColors.accent.withValues(alpha: .35)),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-            const SizedBox(width: 4),
-            Icon(Icons.close_rounded, size: 14, color: hovered ? VyseColors.text : VyseColors.textDim),
-          ]),
+  Widget build(BuildContext context) {
+    final color = tint ?? VyseColors.accent;
+    return Pressable(
+      onTap: onRemove,
+      builder: (context, hovered, _) => AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.fromLTRB(9, 5, 6, 5),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          color: color.withValues(alpha: hovered ? .24 : .14),
+          border: Border.all(color: color.withValues(alpha: .4)),
         ),
-      );
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (icon != null) ...[
+            Icon(icon, size: 13, color: color),
+            const SizedBox(width: 4),
+          ],
+          Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+          const SizedBox(width: 4),
+          Icon(Icons.close_rounded, size: 14, color: hovered ? VyseColors.text : VyseColors.textDim),
+        ]),
+      ),
+    );
+  }
 }
 
 // ───────────────────────── Filter panel ─────────────────────────
@@ -1089,27 +1118,21 @@ class _FilterPanel extends StatelessWidget {
         onChanged: (i) {
           final type = MediaType.values[i];
           // Drop genres the new catalogue can't filter by.
-          final next = q.copyWith(type: type);
-          onChanged(next.copyWith(
-            genres: {
-              for (final g in next.genres)
-                if (next.genreAvailable(DiscoverGenre.byName(g)!)) g,
-            },
-          ));
+          onChanged(q.copyWith(type: type).pruneUnavailableGenres());
         },
       ),
       const _Label('Genres'),
+      const Padding(
+        padding: EdgeInsets.only(bottom: 8),
+        child: _GenreLegend(),
+      ),
       Wrap(spacing: 6, runSpacing: 6, children: [
         for (final g in discoverGenres)
           if (q.genreAvailable(g))
-            _Chip(
+            _GenreChip(
               label: g.name,
-              selected: q.genres.contains(g.name),
-              onTap: () {
-                final set = {...q.genres};
-                if (!set.remove(g.name)) set.add(g.name);
-                onChanged(q.copyWith(genres: set));
-              },
+              mode: q.genreMode(g.name),
+              onTap: () => onChanged(q.cycleGenre(g.name)),
             ),
       ]),
       const _Label('Release year'),
@@ -1236,6 +1259,88 @@ class _Label extends StatelessWidget {
         padding: const EdgeInsets.only(top: 22, bottom: 10),
         child: Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: VyseColors.textDim)),
       );
+}
+
+class _GenreLegend extends StatelessWidget {
+  const _GenreLegend();
+
+  Widget _item(IconData icon, String text, Color color) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: color),
+          const SizedBox(width: 2),
+          Text(text, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color)),
+        ],
+      );
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+        spacing: 10,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text('Tap to cycle:', style: TextStyle(fontSize: 11, color: VyseColors.textFaint)),
+          _item(Icons.check_rounded, 'OR', _genreOrColor),
+          _item(Icons.add_rounded, 'AND', _genreAndColor),
+          _item(Icons.remove_rounded, 'NOT', _genreNotColor),
+        ],
+      );
+}
+
+class _GenreChip extends StatelessWidget {
+  const _GenreChip({required this.label, required this.mode, required this.onTap});
+  final String label;
+  final GenreFilterMode mode;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = mode != GenreFilterMode.off;
+    final tone = _genreTone(mode);
+    final icon = _genreIcon(mode);
+    final tip = switch (mode) {
+      GenreFilterMode.off => '$label (tap for OR)',
+      GenreFilterMode.or => '$label: OR (tap for AND)',
+      GenreFilterMode.and => '$label: AND (tap for NOT)',
+      GenreFilterMode.not => '$label: NOT (tap to clear)',
+    };
+    return Pressable(
+      tooltip: tip,
+      onTap: onTap,
+      builder: (context, hovered, pressed) => AnimatedScale(
+        scale: pressed ? .93 : 1,
+        duration: const Duration(milliseconds: 120),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          padding: EdgeInsets.fromLTRB(active ? 8 : 10, 6, 10, 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            color: active
+                ? tone.withValues(alpha: hovered ? .24 : .16)
+                : VyseColors.ink.withValues(alpha: hovered ? .12 : .05),
+            border: Border.all(
+              color: active ? tone.withValues(alpha: .55) : VyseColors.ink.withValues(alpha: .06),
+            ),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (icon != null) ...[
+              Icon(icon, size: 13, color: tone),
+              const SizedBox(width: 4),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: active ? tone : (hovered ? VyseColors.text : VyseColors.textDim),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
 }
 
 class _Chip extends StatelessWidget {

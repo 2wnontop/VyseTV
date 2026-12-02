@@ -8,6 +8,7 @@ import '../../core/layout.dart';
 import '../../core/theme.dart';
 import '../../data/anime/anilist.dart';
 import '../../data/app_settings.dart';
+import '../../data/catalog/discover.dart' show GenreFilterMode;
 import '../../dpad/dpad_root.dart' show backBindings;
 import '../../dpad/dpad_traversal.dart';
 import '../../widgets/common.dart';
@@ -799,6 +800,10 @@ class _FiltersButton extends StatelessWidget {
 String _range(int? lo, int? hi, String unit) =>
     lo != null && hi != null ? '$lo–$hi$unit' : (lo != null ? '$lo+$unit' : 'up to $hi$unit');
 
+const _animeOrColor = Color(0xFFF5C451);
+const _animeAndColor = Color(0xFF4ADE80);
+const _animeNotColor = Color(0xFFF87171);
+
 /// A removable pill for every active filter, so what narrows the grid is always in view.
 class _ActiveFilters extends StatelessWidget {
   const _ActiveFilters({required this.query, required this.onChanged});
@@ -809,29 +814,33 @@ class _ActiveFilters extends StatelessWidget {
   Widget build(BuildContext context) {
     final q = query;
     Set<String> minus(Set<String> s, String x) => {...s}..remove(x);
-    final pills = <(String, AnimeQuery)>[
-      for (final g in q.genres) (g, q.copyWith(genres: minus(q.genres, g))),
-      for (final g in q.genresNot) ('Not $g', q.copyWith(genresNot: minus(q.genresNot, g))),
-      for (final t in q.tags) (t, q.copyWith(tags: minus(q.tags, t))),
-      for (final t in q.tagsNot) ('Not $t', q.copyWith(tagsNot: minus(q.tagsNot, t))),
-      for (final f in q.formats) (animeFormats[f] ?? f, q.copyWith(formats: minus(q.formats, f))),
-      for (final s in q.statuses) (animeStatuses[s] ?? s, q.copyWith(statuses: minus(q.statuses, s))),
-      if (q.season != null) (animeSeasons[q.season] ?? q.season!, q.copyWith(season: null)),
+    final pills = <(String, String, Color?, IconData?, AnimeQuery)>[
+      for (final g in q.genres) ('or:$g', g, _animeOrColor, Icons.check_rounded, q.removeGenre(g)),
+      for (final g in q.genresAnd) ('and:$g', g, _animeAndColor, Icons.add_rounded, q.removeGenre(g)),
+      for (final g in q.genresNot) ('not:$g', g, _animeNotColor, Icons.remove_rounded, q.removeGenre(g)),
+      for (final t in q.tags) ('tag:$t', t, null, null, q.copyWith(tags: minus(q.tags, t))),
+      for (final t in q.tagsNot) ('tagnot:$t', 'Not $t', _animeNotColor, Icons.remove_rounded, q.copyWith(tagsNot: minus(q.tagsNot, t))),
+      for (final f in q.formats) ('fmt:$f', animeFormats[f] ?? f, null, null, q.copyWith(formats: minus(q.formats, f))),
+      for (final s in q.statuses) ('st:$s', animeStatuses[s] ?? s, null, null, q.copyWith(statuses: minus(q.statuses, s))),
+      if (q.season != null) ('season', animeSeasons[q.season] ?? q.season!, null, null, q.copyWith(season: null)),
       if (q.yearFrom != null || q.yearTo != null)
         (
+          'years',
           q.yearFrom == q.yearTo ? '${q.yearFrom}' : (q.yearFrom != null && q.yearTo != null ? '${q.yearFrom}–${q.yearTo}' : (q.yearFrom != null ? '${q.yearFrom} on' : 'Until ${q.yearTo}')),
+          null,
+          null,
           q.copyWith(yearFrom: null, yearTo: null),
         ),
-      for (final s in q.sources) (animeSources[s] ?? s, q.copyWith(sources: minus(q.sources, s))),
-      if (q.country != null) (animeCountries[q.country] ?? q.country!, q.copyWith(country: null)),
-      for (final s in q.streaming) ('On $s', q.copyWith(streaming: minus(q.streaming, s))),
-      if (q.episodesMin != null || q.episodesMax != null) (_range(q.episodesMin, q.episodesMax, ' episodes'), q.copyWith(episodesMin: null, episodesMax: null)),
-      if (q.durationMin != null || q.durationMax != null) (_range(q.durationMin, q.durationMax, ' min'), q.copyWith(durationMin: null, durationMax: null)),
-      if (q.scoreMin != null || q.scoreMax != null) ('Score ${_range(q.scoreMin, q.scoreMax, '%')}', q.copyWith(scoreMin: null, scoreMax: null)),
-      if (q.doujin) ('Doujin', q.copyWith(doujin: false)),
-      if (q.tagRank != null && (q.tags.isNotEmpty || q.tagsNot.isNotEmpty)) ('Tags ${q.tagRank}%+', q.copyWith(tagRank: null)),
-      if (q.adult == AdultFilter.only) ('Adult only', q.copyWith(adult: AdultFilter.include)),
-      if (q.adult == AdultFilter.include) ('Incl. adult', q.copyWith(adult: AdultFilter.hide)),
+      for (final s in q.sources) ('src:$s', animeSources[s] ?? s, null, null, q.copyWith(sources: minus(q.sources, s))),
+      if (q.country != null) ('country', animeCountries[q.country] ?? q.country!, null, null, q.copyWith(country: null)),
+      for (final s in q.streaming) ('on:$s', 'On $s', null, null, q.copyWith(streaming: minus(q.streaming, s))),
+      if (q.episodesMin != null || q.episodesMax != null) ('eps', _range(q.episodesMin, q.episodesMax, ' episodes'), null, null, q.copyWith(episodesMin: null, episodesMax: null)),
+      if (q.durationMin != null || q.durationMax != null) ('dur', _range(q.durationMin, q.durationMax, ' min'), null, null, q.copyWith(durationMin: null, durationMax: null)),
+      if (q.scoreMin != null || q.scoreMax != null) ('score', 'Score ${_range(q.scoreMin, q.scoreMax, '%')}', null, null, q.copyWith(scoreMin: null, scoreMax: null)),
+      if (q.doujin) ('doujin', 'Doujin', null, null, q.copyWith(doujin: false)),
+      if (q.tagRank != null && (q.tags.isNotEmpty || q.tagsNot.isNotEmpty)) ('tagrank', 'Tags ${q.tagRank}%+', null, null, q.copyWith(tagRank: null)),
+      if (q.adult == AdultFilter.only) ('adultonly', 'Adult only', null, null, q.copyWith(adult: AdultFilter.include)),
+      if (q.adult == AdultFilter.include) ('adultinc', 'Incl. adult', null, null, q.copyWith(adult: AdultFilter.hide)),
     ];
     return AnimatedSize(
       duration: const Duration(milliseconds: 260),
@@ -842,24 +851,31 @@ class _ActiveFilters extends StatelessWidget {
           : Padding(
               padding: const EdgeInsets.only(top: 12),
               child: Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                for (final (label, next) in pills)
+                for (final (key, label, tint, icon, next) in pills)
                   Pressable(
-                    key: ValueKey(label),
+                    key: ValueKey(key),
                     onTap: () => onChanged(next),
-                    builder: (context, hovered, _) => AnimatedContainer(
-                      duration: const Duration(milliseconds: 150),
-                      padding: const EdgeInsets.fromLTRB(10, 5, 6, 5),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(14),
-                        color: VyseColors.accent.withValues(alpha: hovered ? .24 : .14),
-                        border: Border.all(color: VyseColors.accent.withValues(alpha: .35)),
-                      ),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                        const SizedBox(width: 4),
-                        Icon(Icons.close_rounded, size: 14, color: VyseColors.textDim),
-                      ]),
-                    ),
+                    builder: (context, hovered, _) {
+                      final color = tint ?? VyseColors.accent;
+                      return AnimatedContainer(
+                        duration: const Duration(milliseconds: 150),
+                        padding: const EdgeInsets.fromLTRB(9, 5, 6, 5),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          color: color.withValues(alpha: hovered ? .24 : .14),
+                          border: Border.all(color: color.withValues(alpha: .4)),
+                        ),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          if (icon != null) ...[
+                            Icon(icon, size: 13, color: color),
+                            const SizedBox(width: 4),
+                          ],
+                          Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                          const SizedBox(width: 4),
+                          Icon(Icons.close_rounded, size: 14, color: VyseColors.textDim),
+                        ]),
+                      );
+                    },
                   ),
                 Pressable(
                   onTap: () => onChanged(q.cleared()),
@@ -952,15 +968,24 @@ class _AnimeFiltersState extends State<_AnimeFilters> {
   Widget build(BuildContext context) {
     final year = DateTime.now().year + 1;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const _Label('Genres', hint: 'Tap once to include, twice to exclude'),
+      const _Label('Genres'),
+      const Padding(
+        padding: EdgeInsets.only(bottom: 8),
+        child: _AnimeGenreLegend(),
+      ),
       _Loaded<List<String>>(
         future: _genres,
         builder: (genres) => Wrap(spacing: 6, runSpacing: 6, children: [
           for (final g in genres)
-            if (_adult || !adultGenres.contains(g)) _TriChip(label: g, state: _state(g, tag: false), onTap: () => _cycle(g, tag: false)),
+            if (_adult || !adultGenres.contains(g))
+              _AnimeGenreChip(
+                label: g,
+                mode: q.genreMode(g),
+                onTap: () => _set(q.cycleGenre(g), debounce: true),
+              ),
         ]),
       ),
-      const _Label('Tags'),
+      const _Label('Tags', hint: 'Tap once to include, twice to exclude'),
       _Loaded<List<AnimeTag>>(
         future: _tags,
         builder: (tags) => ValueListenableBuilder<TextEditingValue>(
@@ -1153,6 +1178,86 @@ class _Label extends StatelessWidget {
           ],
         ]),
       );
+}
+
+class _AnimeGenreLegend extends StatelessWidget {
+  const _AnimeGenreLegend();
+
+  Widget _item(IconData icon, String text, Color color) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: color),
+          const SizedBox(width: 2),
+          Text(text, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color)),
+        ],
+      );
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+        spacing: 10,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text('Tap to cycle:', style: TextStyle(fontSize: 11, color: VyseColors.textFaint)),
+          _item(Icons.check_rounded, 'OR', _animeOrColor),
+          _item(Icons.add_rounded, 'AND', _animeAndColor),
+          _item(Icons.remove_rounded, 'NOT', _animeNotColor),
+        ],
+      );
+}
+
+class _AnimeGenreChip extends StatelessWidget {
+  const _AnimeGenreChip({required this.label, required this.mode, required this.onTap});
+  final String label;
+  final GenreFilterMode mode;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = mode != GenreFilterMode.off;
+    final (Color tone, IconData? icon, String tip) = switch (mode) {
+      GenreFilterMode.off => (VyseColors.accent, null, '$label (tap for OR)'),
+      GenreFilterMode.or => (_animeOrColor, Icons.check_rounded, '$label: OR (tap for AND)'),
+      GenreFilterMode.and => (_animeAndColor, Icons.add_rounded, '$label: AND (tap for NOT)'),
+      GenreFilterMode.not => (_animeNotColor, Icons.remove_rounded, '$label: NOT (tap to clear)'),
+    };
+    return Pressable(
+      tooltip: tip,
+      onTap: onTap,
+      builder: (context, hovered, pressed) => AnimatedScale(
+        scale: pressed ? .93 : 1,
+        duration: const Duration(milliseconds: 120),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          padding: EdgeInsets.fromLTRB(active ? 8 : 10, 6, 10, 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            color: active
+                ? tone.withValues(alpha: hovered ? .24 : .16)
+                : VyseColors.ink.withValues(alpha: hovered ? .12 : .05),
+            border: Border.all(
+              color: active ? tone.withValues(alpha: .55) : VyseColors.ink.withValues(alpha: .06),
+            ),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (icon != null) ...[
+              Icon(icon, size: 13, color: tone),
+              const SizedBox(width: 4),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: active ? tone : (hovered ? VyseColors.text : VyseColors.textDim),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
 }
 
 class _Chip extends StatelessWidget {
